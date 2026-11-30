@@ -96,8 +96,11 @@ class EventService:
         audience = payload.get('audience', 'public')
         if own:
             # Eligibility is independent of the management action surface.
-            await self.authorize(Actor(actor.user, 'staff' if audience == 'staff' else 'main'),
-                                 'event_staff' if audience == 'staff' else 'member')
+            if audience == 'staff' and actor.surface == 'web' and actor.scopes is not None:
+                await self.authorize(actor, 'event_staff')
+            else:
+                await self.authorize(Actor(actor.user, 'staff' if audience == 'staff' else 'main'),
+                                     'event_staff' if audience == 'staff' else 'member')
         else:
             await self.authorize(actor, 'event_lead' if action in ('publish', 'cancel', 'end_series') else 'event_staff')
         if action == 'start':
@@ -359,7 +362,10 @@ class EventService:
         users = set().union(*(set(value) for key, value in effective(event).items() if key in ids))
         for user in users:
             roles = await self.authority(user, 'staff')
-            if 'event_staff' not in roles and 'event_lead' not in roles:
+            if getattr(self, 'directory', None) is not None:
+                if 'member' not in roles:
+                    await self.lose_eligibility(user, 'staff')
+            elif 'event_staff' not in roles and 'event_lead' not in roles:
                 await self.lose_eligibility(user, 'staff')
 
     async def tick(self):
