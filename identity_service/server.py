@@ -30,7 +30,7 @@ class IdentityServer:
                 self.store.close()
                 raise ValueError(f"Configure {app['token_env']} with at least 32 random characters")
             self.tokens[name]=token
-        self.app=web.Application(middlewares=[self.guard],client_max_size=1024*1024)
+        self.app=web.Application(middlewares=[self.guard],client_max_size=9*1024*1024)
         self.app.add_routes([web.get('/auth/login',self.login),web.get('/auth/callback',self.callback),web.post('/auth/logout',self.logout),web.get('/_identity/session',self.identity),web.route('*','/{path:.*}',self.proxy)])
         self.app.on_startup.append(self.start)
         self.app.on_cleanup.append(self.close)

@@ -25,7 +25,7 @@ class EventsWeb:
         self.db = service.repo.db
         self.runner = None
         self.http = None
-        self.app = web.Application(middlewares=[self.errors, self.session], client_max_size=1024 * 1024)
+        self.app = web.Application(middlewares=[self.errors, self.session], client_max_size=9 * 1024 * 1024)
         self.assets = Path(__file__).parent / 'webapp'
         self.uploads = self.db.path.parent / 'uploads'
         self.app.add_routes([
@@ -72,8 +72,8 @@ class EventsWeb:
             if not chunk:
                 break
             total += len(chunk)
-            if total > 950 * 1024:
-                raise EventError('Image must be under 950 KB')
+            if total > 8 * 1024 * 1024:
+                raise EventError('Image must be under 8 MB')
             chunks.append(chunk)
         data = b''.join(chunks)
         ext = None
