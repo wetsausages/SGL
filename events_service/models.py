@@ -1,0 +1,130 @@
+from __future__ import annotations
+
+import copy
+import uuid
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+
+class EventError(ValueError):
+    status = 400
+
+
+class Conflict(EventError):
+    status = 409
+
+
+class Forbidden(EventError):
+    status = 403
+
+
+def uid():
+    return uuid.uuid4().hex
+
+
+def local_instant(value: str, zone: str, fold: int | None = None) -> float:
+    local = datetime.fromisoformat(value)
+    if local.tzinfo is not None:
+        raise EventError('Use a local time and an explicit IANA zone')
+    tz = ZoneInfo(zone)
+    candidates = []
+    for f in (0, 1):
+        aware = local.replace(tzinfo=tz, fold=f)
+        if datetime.fromtimestamp(aware.timestamp(), tz).replace(tzinfo=None) == local:
+            candidates.append((f, aware.timestamp()))
+    if not candidates:
+        raise EventError('That local time does not exist because of daylight saving')
+    if len({x[1] for x in candidates}) > 1 and fold is None:
+        raise EventError('Ambiguous local time: select fold 0 or 1 explicitly')
+    return next(t for f, t in candidates if f == (fold or 0))
+
+
+def configuration(raw: dict, defaults, *, copy_ids=False):
+    allowed = {'name', 'description', 'image', 'voice_channel', 'zone', 'local_start', 'fold',
+               'duration', 'weekly', 'lists', 'multiple_public', 'multiple_staff',
+               'warning_seconds', 'cutoff_seconds', 'native_list', 'late_cutoff_confirmed', 'reminders'}
+    if set(raw) - allowed:
+        raise EventError('Unknown configuration fields')
+    data = copy.deepcopy(raw)
+    if not isinstance(data.get('name'), str) or not 1 <= len(data['name']) <= 100:
+        raise EventError('Name must be between 1 and 100 characters')
+    data.setdefault('description', '')
+    if len(data['description']) > 3000:
+        raise EventError('Description must be at most 3000 characters')
+    if data.get('image') and not data['image'].startswith('https://'):
+        raise EventError('Image must be an HTTPS URL')
+    if data.get('voice_channel') and (not str(data['voice_channel']).isdigit() or int(data['voice_channel']) <= 0):
+        raise EventError('Voice channel must be a positive Discord ID')
+    data.setdefault('reminders', [3600])
+    if not isinstance(data['reminders'], list) or len(data['reminders']) > 10 or any(type(x) is not int or x <= 0 for x in data['reminders']):
+        raise EventError('Reminders must contain up to 10 positive second offsets')
+    for flag in ('weekly', 'multiple_public', 'multiple_staff'):
+        if flag in data and type(data[flag]) is not bool:
+            raise EventError('Selection and recurrence flags must be booleans')
+    data.setdefault('duration', 7200)
+    data.setdefault('weekly', False)
+    data.setdefault('multiple_public', False)
+    data.setdefault('multiple_staff', False)
+    data.setdefault('warning_seconds', defaults.warning_seconds)
+    data.setdefault('cutoff_seconds', defaults.cutoff_seconds)
+    if not isinstance(data['duration'], int) or data['duration'] <= 0:
+        raise EventError('Duration must be positive seconds')
+    for key in ('warning_seconds', 'cutoff_seconds'):
+        if not isinstance(data[key], int) or data[key] < 0:
+            raise EventError('Offsets must be nonnegative seconds')
+    data.setdefault('lists', [{'id': uid(), 'name': 'Interested', 'audience': 'public'}])
+    remap = {}
+    for item in data['lists']:
+        if set(item) - {'id', 'name', 'audience', 'minimum', 'occurrence_only'}:
+            raise EventError('Unknown list fields')
+        old = item.get('id', uid())
+        item['id'] = uid() if copy_ids else old
+        remap[old] = item['id']
+        if item.get('audience') not in ('staff', 'public') or not 1 <= len(item.get('name', '')) <= 80:
+            raise EventError('Each list needs a name and staff/public audience')
+        minimum = item.get('minimum', 0)
+        if not isinstance(minimum, int) or minimum < 0 or (minimum and item['audience'] != 'staff'):
+            raise EventError('Only staff lists can have nonnegative minimums')
+    ids = [x['id'] for x in data['lists']]
+    if len(ids) != len(set(ids)) or len(ids) > 25:
+        raise EventError('List identities must be unique; maximum 25 lists')
+    if data.get('native_list'):
+        data['native_list'] = remap.get(data['native_list'], data['native_list'])
+        if not any(x['id'] == data['native_list'] and x['audience'] == 'public' for x in data['lists']):
+            raise EventError('Native Interested must map to a public list')
+    return data
+
+
+def effective(event, occurrence=None):
+    occ = occurrence or event['current']
+    ids = {x['id'] for x in occ['config']['lists']}
+    result = {key: set() for key in ids}
+    for member in event['members']:
+        if not member['active'] or member['list'] not in ids:
+            continue
+        if member['scope'] not in ('series', occ['id']):
+            continue
+        if [member['user'], member['list'], occ['id']] in event['skips']:
+            continue
+        result[member['list']].add(member['user'])
+    return {key: sorted(value) for key, value in result.items()}
+
+
+def ready(event):
+    roster = effective(event)
+    return all(len(roster[x['id']]) >= x.get('minimum', 0)
+               for x in event['current']['config']['lists'] if x['audience'] == 'staff')
+
+
+def occurrence(config, ordinal, start):
+    return {'id': uid(), 'ordinal': ordinal, 'start': start, 'end': start + config['duration'],
+            'config': copy.deepcopy(config), 'state': 'waiting', 'actual_start': None,
+            'actual_end': None, 'cutoff_checked': False, 'warned': False, 'roster': None,
+            'reason': None, 'archived': False}
+
+
+def next_start(event):
+    config = event['config']
+    local = datetime.fromtimestamp(event['current']['start'], ZoneInfo(config['zone'])).replace(tzinfo=None)
+    # Explicit fold preference is retained, but nonexistent local times require intervention.
+    return local_instant((local + timedelta(days=7)).isoformat(), config['zone'], config.get('fold'))

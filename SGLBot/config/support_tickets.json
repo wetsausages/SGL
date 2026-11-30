@@ -1,0 +1,14 @@
+﻿{
+    "guild_id":  1532233096571650159,
+    "category_id":  1541139160721793024,
+    "moderator_role_ids":  [
+                               1541150778805325985
+                           ],
+    "log_channel_id":  1541138769590362252,
+    "channel_name_prefix":  "ticket",
+    "panel_channel_id":  1541136745884680262,
+    "panel_title":  "Need Help?",
+    "panel_description":  "Open a private support ticket and a moderator will follow up when available.",
+    "panel_button_label":  "Open Ticket",
+    "archived_category_id":  1541139258335699065
+}

@@ -1,0 +1,29 @@
+{
+  "origin": "https://staff.sglifers.com",
+  "host": "127.0.0.1",
+  "port": 8084,
+  "database": "identity_service/data/identity.sqlite3",
+  "session_seconds": 604800,
+  "idle_seconds": 86400,
+  "bot_url": "http://127.0.0.1:8083",
+  "bot_token_env": "IDENTITY_DISCORD_API_KEY",
+  "roles": {
+    "main": {
+      "admin": 1576733749578567891,
+      "event_lead": 1576733811620839525,
+      "event_staff": 1576733840397828316
+    },
+    "staff": {
+      "admin": 1576739772381134848,
+      "event_lead": 1576739796423016548,
+      "event_staff": 1576739822943478031
+    }
+  },
+  "apps": {
+    "events": {
+      "path": "/events/",
+      "upstream": "http://127.0.0.1:8081",
+      "token_env": "EVENTS_PROXY_TOKEN"
+    }
+  }
+}

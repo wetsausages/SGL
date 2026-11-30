@@ -1,0 +1,132 @@
+{
+  "panels": {
+    "1": {
+      "channel_id": 1541136354556121278,
+      "color": "#5865F2",
+      "image_path": null,
+      "message": {
+        "content": "**Events**\nReact below to opt into event pings.\n\n1️⃣ Community Customs\n2️⃣ Tournaments"
+      },
+      "reactions": [
+        {
+          "id": "community_customs",
+          "emoji": {
+            "type": "unicode",
+            "value": "1️⃣"
+          },
+          "role_id": 1548086220884811866
+        },
+        {
+          "id": "tournaments",
+          "emoji": {
+            "type": "unicode",
+            "value": "2️⃣"
+          },
+          "role_id": 1548086346302754846
+        }
+      ]
+    },
+    "2": {
+      "channel_id": 1541136354556121278,
+      "color": "#5865F2",
+      "image_path": null,
+      "message": {
+        "content": "**Lobbies**\nReact below to opt into lobby pings.\n\n1️⃣ Teams (TDM, KOTH, Dom, SWAT)\n2️⃣ FFA (Gun Game, OITC, Deathmatch)\n3️⃣ Takedown\n4️⃣ Splitball\n5️⃣ Onslaught\n6️⃣ Random\n7️⃣ Arena Royale"
+      },
+      "reactions": [
+        {
+          "id": "teams",
+          "emoji": {
+            "type": "unicode",
+            "value": "1️⃣"
+          },
+          "role_id": 1548086386928652408
+        },
+        {
+          "id": "ffa",
+          "emoji": {
+            "type": "unicode",
+            "value": "2️⃣"
+          },
+          "role_id": 1548086567355162705
+        },
+        {
+          "id": "takedown",
+          "emoji": {
+            "type": "unicode",
+            "value": "3️⃣"
+          },
+          "role_id": 1548086609344331786
+        },
+        {
+          "id": "splitball",
+          "emoji": {
+            "type": "unicode",
+            "value": "4️⃣"
+          },
+          "role_id": 1548086648196042752
+        },
+        {
+          "id": "onslaught",
+          "emoji": {
+            "type": "unicode",
+            "value": "5️⃣"
+          },
+          "role_id": 1548086685353644113
+        },
+        {
+          "id": "random",
+          "emoji": {
+            "type": "unicode",
+            "value": "6️⃣"
+          },
+          "role_id": 1548086734951157761
+        },
+        {
+          "id": "arena_royale",
+          "emoji": {
+            "type": "unicode",
+            "value": "7️⃣"
+          },
+          "role_id": 1548086773744406660
+        }
+      ]
+    },
+    "3": {
+      "channel_id": 1541136354556121278,
+      "color": "#5865F2",
+      "image_path": null,
+      "message": {
+        "content": "**Ranked Beta**\nReact below to opt into the ranked beta test."
+      },
+      "reactions": [
+        {
+          "id": "ranked_beta",
+          "emoji": {
+            "type": "unicode",
+            "value": "1️⃣"
+          },
+          "role_id": 1551441101507002368
+        }
+      ]
+    },
+    "4": {
+      "channel_id": 1541136354556121278,
+      "color": "#5865F2",
+      "image_path": null,
+      "message": {
+        "content": "**Community**\nReact below to opt into pings for community stuff outside of Splitgate.\n\n1️⃣ Movies"
+      },
+      "reactions": [
+        {
+          "id": "Movies",
+          "emoji": {
+            "type": "unicode",
+            "value": "1️⃣"
+          },
+          "role_id": 1564654201961709610
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,1 @@
+"""Ephemeral voice rooms module package."""

@@ -1,0 +1,1 @@
+"""Independent SGL Events service."""

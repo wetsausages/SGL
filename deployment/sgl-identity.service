@@ -1,0 +1,12 @@
+[Unit]
+Description=SGL Identity SSO & RBAC Proxy
+After=network-online.target sgl-bot.service sgl-events.service
+
+[Service]
+WorkingDirectory=/opt/sgl
+ExecStart=/opt/sgl/.venv/bin/python -m identity_service
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

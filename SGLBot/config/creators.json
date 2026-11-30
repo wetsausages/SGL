@@ -1,0 +1,12 @@
+{
+  "dashboard_channel_id": 1541136565869477918,
+  "alert_channel_id": null,
+  "enable_live_alerts": false,
+  "dashboard_entries_per_message": 10,
+  "dashboard_header_title": "Community Creators",
+  "dashboard_header_description": "Linked community creators are listed below. Live creators are shown first, followed by offline creators. Use the platform links on each card to visit their channels.\n\nNote: \"Live\" status only applies to Twitch.",
+  "twitch": {
+    "enabled": true,
+    "eventsub_transport": "webhook"
+  }
+}

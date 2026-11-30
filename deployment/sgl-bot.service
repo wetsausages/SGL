@@ -1,0 +1,12 @@
+[Unit]
+Description=SGL Discord Bot
+After=network-online.target sgl-events.service
+
+[Service]
+WorkingDirectory=/opt/sgl/SGLBot
+ExecStart=/opt/sgl/.venv/bin/python -m bot.main
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

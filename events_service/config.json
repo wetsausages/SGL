@@ -1,0 +1,19 @@
+{
+  "main_guild": 1045020358354423951,
+  "staff_guild": 1574588630750470146,
+  "channels": {
+    "main_board": 1576743495320862721,
+    "staff_board": 1576743736883286199,
+    "announcements": 1576743547472838706,
+    "archive": 1576743774141284352
+  },
+  "join_url": "https://discord.gg/sglifers",
+  "origin": "https://staff.sglifers.com",
+  "http_host": "127.0.0.1",
+  "http_port": 8081,
+  "warning_seconds": 86400,
+  "cutoff_seconds": 0,
+  "interval": 15,
+  "freshness": 900,
+  "max_attempts": 5
+}

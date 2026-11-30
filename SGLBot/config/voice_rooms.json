@@ -1,0 +1,10 @@
+{
+  "category_id": 1541139070644789289,
+  "generated_join_code_length": 8,
+  "create_text_channel": true,
+  "text_channel_name_suffix": "chat",
+  "max_room_lifetime_minutes": 720,
+  "empty_grace_seconds": 300,
+  "cleanup_interval_seconds": 30,
+  "closed_room_retention_days": 30
+}

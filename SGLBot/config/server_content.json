@@ -1,0 +1,12 @@
+﻿{
+  "guild_id": 1532233096571650159,
+  "moderator_role_ids": [1541150778805325985],
+  "introduction": {
+    "channel_id": 1541135829227937914,
+    "image_path": "assets/SGAR_Lifers_Intro.png"
+  },
+  "rules": {
+    "channel_id": 1541136178588291092,
+    "image_path": "assets/weee.png"
+  }
+}
