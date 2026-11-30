@@ -3,12 +3,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import secrets
 import time
 from pathlib import Path
 
 from aiohttp import web
-from events_service.models import EventError, Forbidden
+from events_service.models import EventError, Forbidden, uid
 from events_service.service import Actor
 
 
@@ -24,13 +25,15 @@ class EventsWeb:
         self.db = service.repo.db
         self.runner = None
         self.http = None
-        self.app = web.Application(middlewares=[self.errors, self.session], client_max_size=128 * 1024)
+        self.app = web.Application(middlewares=[self.errors, self.session], client_max_size=1024 * 1024)
         self.assets = Path(__file__).parent / 'webapp'
+        self.uploads = self.db.path.parent / 'uploads'
         self.app.add_routes([
             web.get('/', self.index),
             web.get('/admin/', self.index),
             web.get('/api/session', self.identity),
             web.get('/api/directory/voice-channels', self.voice_channels),
+            web.post('/api/uploads', self.upload),
             web.get('/api/events', self.events), web.post('/api/events', self.create),
             web.get('/api/events/{id}', self.event),
             web.post('/api/events/{id}/actions/{action}', self.command),
@@ -41,12 +44,53 @@ class EventsWeb:
             web.get('/api/update-status', self.update_status),
         ])
         self.app.router.add_get('/assets/{filename}', self.asset)
+        self.app.router.add_get('/uploads/{filename}', self.uploaded_file)
 
     async def asset(self, request):
         name = request.match_info['filename']
         if name not in ('app.js', 'admin.js', 'style.css'):
             raise web.HTTPNotFound()
         return web.FileResponse(self.assets / name)
+
+    async def uploaded_file(self, request):
+        name = request.match_info['filename']
+        if not re.fullmatch(r'[a-zA-Z0-9_-]+\.(png|jpg|webp|gif)', name):
+            raise web.HTTPNotFound()
+        target = self.uploads / name
+        if not target.is_file():
+            raise web.HTTPNotFound()
+        return web.FileResponse(target)
+
+    async def upload(self, request):
+        reader = await request.multipart()
+        field = await reader.next()
+        if field is None or field.name != 'file':
+            raise EventError('Select an image file to upload')
+        chunks, total = [], 0
+        while True:
+            chunk = await field.read_chunk(65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > 950 * 1024:
+                raise EventError('Image must be under 950 KB')
+            chunks.append(chunk)
+        data = b''.join(chunks)
+        ext = None
+        if data.startswith(b'\x89PNG\r\n\x1a\n'):
+            ext = 'png'
+        elif data.startswith(b'\xff\xd8\xff'):
+            ext = 'jpg'
+        elif data[:6] in (b'GIF87a', b'GIF89a'):
+            ext = 'gif'
+        elif data[:4] == b'RIFF' and data[8:12] == b'WEBP':
+            ext = 'webp'
+        if not ext:
+            raise EventError('Unsupported image format (use PNG, JPG, WebP, or GIF)')
+        self.uploads.mkdir(parents=True, exist_ok=True)
+        name = f'{uid()}.{ext}'
+        (self.uploads / name).write_bytes(data)
+        return web.json_response({'url': f'uploads/{name}'})
 
     async def index(self, request):
         return web.FileResponse(self.assets / ('admin.html' if request.path.startswith('/admin/') else 'index.html'))
@@ -74,7 +118,7 @@ class EventsWeb:
         raw_scopes = request.headers.get('X-SGL-Scopes')
         scopes = frozenset(s.strip() for s in raw_scopes.split(',') if s.strip()) if raw_scopes is not None else None
         actor = Actor(user, 'web', scopes=scopes)
-        if not request.path.startswith('/assets/'):
+        if not request.path.startswith(('/assets/', '/uploads/')):
             await self.authorize_path(actor, request.path)
         if request.method not in ('GET', 'HEAD', 'OPTIONS'):
             if request.headers.get('Origin') != self.config.origin or not secrets.compare_digest(request.headers.get('X-CSRF-Token', ''), csrf):

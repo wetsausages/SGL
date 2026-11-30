@@ -51,8 +51,11 @@ def configuration(raw: dict, defaults, *, copy_ids=False):
     data.setdefault('description', '')
     if len(data['description']) > 3000:
         raise EventError('Description must be at most 3000 characters')
-    if data.get('image') and not data['image'].startswith('https://'):
-        raise EventError('Image must be an HTTPS URL')
+    if data.get('image'):
+        img = data['image']
+        is_upload = isinstance(img, str) and img.startswith('uploads/') and '/' not in img[8:] and '..' not in img and img.rsplit('.', 1)[-1] in ('png', 'jpg', 'webp', 'gif')
+        if not (isinstance(img, str) and (img.startswith('https://') or is_upload)):
+            raise EventError('Image must be an HTTPS URL or uploaded image')
     if data.get('voice_channel') and (not str(data['voice_channel']).isdigit() or int(data['voice_channel']) <= 0):
         raise EventError('Voice channel must be a positive Discord ID')
     data.setdefault('reminders', [3600])
