@@ -4,7 +4,6 @@ import asyncio
 
 from bot.bootstrap.app import run_app
 from bot.integration.module import IntegrationModule
-from bot.modules.events.module import EventsModule
 from bot.modules.admin.module import AdminModule
 from bot.modules.creators.module import CreatorsModule
 from bot.modules.guides.module import GuidesModule
@@ -15,7 +14,7 @@ from bot.modules.support_tickets.module import SupportTicketsModule
 
 
 def main() -> None:
-    asyncio.run(run_app(modules=(IntegrationModule(), ReactionRolesModule(), VoiceRoomsModule(), CreatorsModule(), SupportTicketsModule(), GuidesModule(), ServerContentModule(), AdminModule(), EventsModule())))
+    asyncio.run(run_app(modules=(IntegrationModule(), ReactionRolesModule(), VoiceRoomsModule(), CreatorsModule(), SupportTicketsModule(), GuidesModule(), ServerContentModule(), AdminModule())))
 
 
 if __name__ == "__main__":
