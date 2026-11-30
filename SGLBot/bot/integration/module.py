@@ -61,13 +61,18 @@ class IntegrationAPI:
             elif method=='voice_channels':
                 if guild is None or getattr(guild, 'unavailable', False) or not self.bot.is_ready():
                     raise web.HTTPServiceUnavailable(text='Guild unavailable')
-                try:
-                    channels=await guild.fetch_channels()
-                    categories={c.id:c.name for c in channels if isinstance(c,discord.CategoryChannel)}
-                    voice=[c for c in channels if isinstance(c,discord.VoiceChannel)]
-                except discord.InvalidData:
+                cached_voice=getattr(guild,'voice_channels',None)
+                if isinstance(cached_voice,list) and cached_voice:
                     categories={c.id:c.name for c in getattr(guild,'categories',())}
-                    voice=list(getattr(guild,'voice_channels',()))
+                    voice=cached_voice
+                else:
+                    try:
+                        channels=await guild.fetch_channels()
+                        categories={c.id:c.name for c in channels if isinstance(c,discord.CategoryChannel)}
+                        voice=[c for c in channels if isinstance(c,discord.VoiceChannel)]
+                    except discord.InvalidData:
+                        categories={c.id:c.name for c in getattr(guild,'categories',())}
+                        voice=list(getattr(guild,'voice_channels',()))
                 result=[{'id':str(c.id),'name':c.name,'category_id':str(c.category_id) if c.category_id else None,'category':categories.get(c.category_id),'position':c.position} for c in voice if guild.me and c.permissions_for(guild.me).view_channel]
             else: raise web.HTTPNotFound(text='Unknown integration operation')
             return web.json_response({'result':result})
