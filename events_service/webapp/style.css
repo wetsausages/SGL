@@ -167,6 +167,17 @@ dialog .actions { justify-content: flex-end; margin-top: 24px; }
 .sticky-actions { position: sticky; bottom: 12px; background: rgba(19, 29, 49, 0.94); backdrop-filter: blur(8px); padding: 16px; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.4); }
 .list-head { display: flex; justify-content: space-between; align-items: center; }
 .signup { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--line-soft); }
+.expand-btn { padding: 4px 9px; min-width: 32px; background: var(--surface-2); border-color: var(--line); color: var(--muted); font-size: 0.9rem; }
+.expand-btn:hover { color: var(--text); }
+.expand-row td { background: rgba(11, 17, 30, 0.55); padding: 18px 20px; border-bottom: 1px solid var(--line); }
+.expand-box { display: grid; grid-template-columns: 1.2fr 1fr; gap: 20px; align-items: start; }
+.expand-meta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.expand-meta strong { display: block; margin-top: 3px; font-size: 0.9rem; color: var(--text); }
+.expand-staff { background: var(--surface); border: 1px solid var(--line-soft); border-radius: 8px; padding: 14px 16px; }
+.expand-staff h3 { margin: 0 0 10px; font-size: 0.92rem; color: #cbd5e1; }
+.expand-duty { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line-soft); }
+.expand-duty:first-of-type { border-top: 0; padding-top: 0; }
+.expand-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-soft); font-size: 0.9rem; }
 .signin { max-width: 520px; margin: 10vh auto; }
 .metrics-note { margin-top: 8px; font-size: 0.85rem; color: var(--muted); }
 
