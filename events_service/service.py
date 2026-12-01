@@ -5,7 +5,7 @@ import json
 import time
 from dataclasses import dataclass
 from events_service.models import (EventError, Conflict, Forbidden, uid, configuration,
-                                        local_instant, occurrence, effective, ready, next_start)
+                                        is_recurring, local_instant, occurrence, effective, ready, next_start)
 from events_service.repository import EventRepository
 
 
@@ -40,11 +40,14 @@ class EventService:
         start = local_instant(cfg['local_start'], cfg['zone'], cfg.get('fold'))
         if start <= now:
             raise EventError('New events must start in the future')
-        if cfg['weekly'] and cfg['duration'] >= 6 * 86400:
-            raise EventError('Weekly duration must leave room for the next occurrence')
-        if cfg['weekly']:
+        rec = cfg['recurrence']
+        if rec != 'none':
+            max_days = {'weekly': 6, 'biweekly': 13, 'monthly': 27, 'bimonthly': 27}[rec]
+            if cfg['duration'] >= max_days * 86400:
+                raise EventError('Duration must leave room for the next recurring occurrence')
+            probes = {'weekly': 54, 'biweekly': 27, 'monthly': 12, 'bimonthly': 6}[rec]
             probe = {'config': cfg, 'current': occurrence(cfg, 1, start)}
-            for _ in range(54):
+            for _ in range(probes):
                 following = next_start(probe)
                 if following <= probe['current']['end']:
                     raise EventError('Recurring occurrences cannot overlap')
@@ -126,6 +129,7 @@ class EventService:
             if event['revision'] != revision:
                 raise Conflict('Event changed; refresh and confirm again')
             occ = event['current']
+            was_staged = occ['state'] == 'staged'
             if payload.get('occurrence', occ['id']) != occ['id']:
                 raise Conflict('This occurrence has closed')
             if own:
@@ -150,7 +154,7 @@ class EventService:
                 if occ['state'] != 'running':
                     raise Conflict('Only running events can be extended')
                 end = payload.get('end', 0)
-                if end <= occ['end'] or (event['config']['weekly'] and end >= next_start(event)):
+                if end <= occ['end'] or (is_recurring(event['config']) and end >= next_start(event)):
                     raise Conflict('Extension must be later and cannot overlap next occurrence')
                 occ['end'] = end
             elif action == 'end':
@@ -159,9 +163,14 @@ class EventService:
                 occ['state'], occ['actual_end'] = 'completed', now
                 self._close(db, event, now)
             elif action == 'cancel':
-                if occ['state'] != 'waiting' or occ['archived']:
-                    raise Conflict('Only waiting occurrences can be cancelled')
-                self._cancel(db, event, now, payload.get('reason', 'Cancelled by Event Lead'))
+                if occ['state'] not in ('waiting', 'staged') or occ['archived']:
+                    raise Conflict('Only waiting or staged occurrences can be cancelled')
+                if was_staged:
+                    occ['state'], occ['reason'], occ['actual_end'] = 'cancelled', payload.get('reason', 'Discarded by Event Lead'), now
+                    event['series_active'] = False
+                    self._close(db, event, now, discord=False)
+                else:
+                    self._cancel(db, event, now, payload.get('reason', 'Cancelled by Event Lead'))
             elif action == 'end_series':
                 event['series_active'] = False
                 if occ['state'] == 'waiting':
@@ -170,11 +179,11 @@ class EventService:
                 raise EventError('Unknown action')
             if action in ('edit', 'schedule') and occ['state'] != 'staged' and not occ['cutoff_checked']:
                 self._advance(db, event, now)
-            if occ['state'] != 'staged':
+            if occ['state'] != 'staged' and not (was_staged and action == 'cancel'):
                 self._publish(db, event, now)
             event['observed_at'] = now
             self.repo.save(db, event, actor, action, now)
-            if occ['state'] != 'staged':
+            if occ['state'] != 'staged' and not (was_staged and action == 'cancel'):
                 if occ['state'] == 'waiting' and event['published'] and not ready(event):
                     self.repo.enqueue(db, event, 'shortage', now)
                 self.repo.enqueue(db, event, 'refresh', now)
@@ -195,8 +204,8 @@ class EventService:
         if audience == 'public' and not event['published']:
             raise Forbidden('Event is not public')
         if audience == 'public':
-            persistent = event['config']['weekly']
-        if persistent and (not event['config']['weekly'] or definition.get('occurrence_only')):
+            persistent = is_recurring(event['config'])
+        if persistent and (not is_recurring(event['config']) or definition.get('occurrence_only')):
             raise Conflict('This list does not support persistent commitments')
         if occ['state'] != 'waiting' and not persistent:
             raise Conflict('Occurrence signups are closed')
@@ -244,7 +253,7 @@ class EventService:
         if occ['state'] in ('waiting', 'staged'):
             allowed |= {'lists', 'multiple_public', 'multiple_staff', 'native_list', 'warning_seconds', 'cutoff_seconds', 'reminders'}
         if occ['state'] == 'staged':
-            allowed |= {'duration', 'weekly', 'zone', 'fold'}
+            allowed |= {'duration', 'recurrence', 'zone', 'fold'}
         if set(changes) - allowed:
             raise EventError('Unsupported edit; schedule changes require cancel and recreate')
         scope = payload.get('scope', 'occurrence')
@@ -259,7 +268,7 @@ class EventService:
         for key in old.keys() & new.keys():
             if old[key]['audience'] != new[key]['audience']:
                 raise EventError('Changing audience requires delete and add')
-        if event['config']['weekly'] and scope == 'occurrence':
+        if is_recurring(event['config']) and scope == 'occurrence':
             if any((old.get(k) or new[k])['audience'] == 'public' for k in old.keys() ^ new.keys()):
                 raise EventError('Public list add/delete requires this-and-future scope')
             for key in new.keys() - old.keys():
@@ -279,7 +288,7 @@ class EventService:
             for association in event['native'].values():
                 association['list'] = None
         occ['config'] = updated
-        if scope == 'future' or not event['config']['weekly']:
+        if scope == 'future' or not is_recurring(event['config']):
             event['config'] = copy.deepcopy(updated)
             for m in event['members']:
                 if m['list'] not in new:
@@ -323,7 +332,7 @@ class EventService:
         occ['roster'] = effective(event)
         self.repo.enqueue(db, event, 'cancelled', now, unique=f"{occ['id']}:cancelled")
 
-    def _close(self, db, event, now):
+    def _close(self, db, event, now, *, discord=True):
         occ = event['current']
         if occ['archived']:
             return
@@ -331,9 +340,11 @@ class EventService:
         if occ['roster'] is None:
             occ['roster'] = effective(event)
         event['history'].append(copy.deepcopy(occ))
+        if not discord:
+            return
         self.repo.enqueue(db, event, 'archive', now, unique=f"{occ['id']}:archive")
         self.repo.enqueue(db, event, 'cleanup', now, unique=f"{occ['id']}:cleanup")
-        if event['config']['weekly'] and event['series_active']:
+        if is_recurring(event['config']) and event['series_active']:
             start = next_start(event)
             event['current'] = occurrence(event['config'], occ['ordinal'] + 1, start)
             self.repo.enqueue(db, event, 'staff_thread', now, unique=f"{event['current']['id']}:staff_thread")

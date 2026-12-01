@@ -58,6 +58,12 @@ class IntegrationAPI:
                 user=str(data['user'])
                 if not user.isdigit(): raise ValueError('Invalid user ID')
                 result=await self.membership(guild,user)
+            elif method=='members':
+                if guild is None or getattr(guild, 'unavailable', False) or not self.bot.is_ready():
+                    raise web.HTTPServiceUnavailable(text='Guild unavailable')
+                users=data['users']
+                if not isinstance(users,list) or len(users)>100: raise ValueError('Invalid users list')
+                result=await self.members(guild,[str(u) for u in users])
             elif method=='voice_channels':
                 if guild is None or getattr(guild, 'unavailable', False) or not self.bot.is_ready():
                     raise web.HTTPServiceUnavailable(text='Guild unavailable')
@@ -96,6 +102,25 @@ class IntegrationAPI:
                 return result
         result.update(status='member',role_ids=[str(role.id) for role in member.roles])
         return result
+
+    async def members(self, guild, users):
+        out={}
+        for user in dict.fromkeys(users):
+            if not user.isdigit(): raise ValueError('Invalid user ID')
+            uid_int=int(user)
+            person=guild.get_member(uid_int) if getattr(getattr(self.bot,'intents',None),'members',False) and hasattr(guild,'get_member') else None
+            if person is None:
+                try: person=await guild.fetch_member(uid_int)
+                except (discord.NotFound,discord.HTTPException): person=None
+            if person is None and hasattr(self.bot,'get_user'):
+                person=self.bot.get_user(uid_int)
+            if person is None and hasattr(self.bot,'fetch_user'):
+                try: person=await self.bot.fetch_user(uid_int)
+                except (discord.NotFound,discord.HTTPException): person=None
+            if person is not None:
+                avatar=getattr(getattr(person,'display_avatar',None),'url',None)
+                out[user]={'id':user,'name':getattr(person,'display_name',None) or getattr(person,'name',None) or user,'avatar':str(avatar) if avatar else None}
+        return out
 
 class IntegrationModule:
     name='integration'

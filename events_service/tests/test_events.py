@@ -85,7 +85,7 @@ class EventsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(rows), 1)
 
     async def test_recurring_members_and_skip(self):
-        event = await self.create(weekly=True)
+        event = await self.create(recurrence='weekly')
         event = await self.join_host(event, persistent=True)
         lid = event['config']['lists'][0]['id']
         event = await self.command(event, 'skip', {'list': lid, 'audience': 'staff'}, self.staff)
@@ -102,7 +102,7 @@ class EventsTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(ready(event))
 
     async def test_native_bot_precedence_and_no_rollover_unsubscribe(self):
-        event = await self.create(weekly=True)
+        event = await self.create(recurrence='weekly')
         event = await self.join_host(event)
         occ = event['current']['id']
         await self.service.native_input(event['id'], occ, 'player1', True)
@@ -120,7 +120,7 @@ class EventsTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('player1', effective(await self.repo.get(event['id']))[lid])
 
     async def test_delete_mapped_list(self):
-        event = await self.create(weekly=True)
+        event = await self.create(recurrence='weekly')
         event = await self.command(event, 'edit', {'scope': 'future', 'changes': {'lists': event['config']['lists'][:1]}})
         self.assertIsNone(event['config'].get('native_list'))
 
@@ -187,7 +187,7 @@ class EventsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sum(isinstance(r, Conflict) for r in results), 1)
 
     async def test_role_loss_deactivates_but_return_does_not_restore(self):
-        event = await self.create(weekly=True)
+        event = await self.create(recurrence='weekly')
         event = await self.join_host(event, persistent=True)
         await self.service.lose_eligibility('staff', 'staff')
         event = await self.repo.get(event['id'])
@@ -196,7 +196,7 @@ class EventsTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(event['members'][0]['active'])
 
     async def test_running_roster_frozen_after_future_withdrawal(self):
-        event = await self.create(weekly=True)
+        event = await self.create(recurrence='weekly')
         event = await self.join_host(event, persistent=True)
         event = await self.command(event, 'start')
         roster = copy.deepcopy(event['current']['roster'])
@@ -205,7 +205,7 @@ class EventsTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(ready(event))
 
     async def test_series_end_preserves_running_then_closes(self):
-        event = await self.create(weekly=True)
+        event = await self.create(recurrence='weekly')
         event = await self.join_host(event)
         event = await self.command(event, 'start')
         event = await self.command(event, 'end_series')
@@ -215,7 +215,7 @@ class EventsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(event['current']['ordinal'], 1)
 
     async def test_scoped_list_add_and_rename(self):
-        event = await self.create(weekly=True)
+        event = await self.create(recurrence='weekly')
         event = await self.join_host(event, persistent=True)
         lists = copy.deepcopy(event['config']['lists'])
         lists[0]['name'] = 'Lobby host'
@@ -485,7 +485,6 @@ class EventsTests(unittest.IsolatedAsyncioTestCase):
             ('join', {'list': host_id, 'audience': 'staff'}),
             ('publish', {}),
             ('start', {}),
-            ('cancel', {}),
         ]:
             with self.assertRaises(Conflict):
                 await self.service.command(
@@ -535,3 +534,50 @@ class EventsTests(unittest.IsolatedAsyncioTestCase):
             'join-after-schedule',
         )
         self.assertTrue(signed['published'])
+
+    async def test_discard_staged_event_and_recurrence_presets(self):
+        staged = await self.service.create(
+            self.lead,
+            {'name': 'Cancelled Idea', 'zone': 'UTC', 'duration': 3600, 'staged': True},
+            'discard-stage',
+        )
+        discarded = await self.service.command(
+            self.lead, staged['id'], 'cancel', {'reason': 'Not needed'}, staged['revision'], 'discard-do',
+        )
+        self.assertEqual(discarded['current']['state'], 'cancelled')
+        self.assertTrue(discarded['current']['archived'])
+        self.assertFalse(discarded['series_active'])
+        self.assertEqual(len(discarded['history']), 1)
+        self.assertEqual(await self.db.fetch_all('SELECT kind FROM events_work'), [])
+
+        from events_service.models import next_start
+        biweekly = await self.create(recurrence='biweekly', local_start='2027-01-05T19:00:00', zone='UTC')
+        self.assertEqual(next_start(biweekly), local_instant('2027-01-19T19:00:00', 'UTC'))
+
+        # 2026-03-31 is the 5th Tuesday of March; April has 4 Tuesdays (28th), June has 5 Tuesdays (30th).
+        self.now = local_instant('2026-03-01T12:00:00', 'UTC')
+        monthly = await self.create(recurrence='monthly', local_start='2026-03-31T19:00:00', zone='UTC')
+        self.assertEqual(next_start(monthly), local_instant('2026-04-28T19:00:00', 'UTC'))
+        monthly['current']['start'] = next_start(monthly)
+        self.assertEqual(next_start(monthly), local_instant('2026-05-26T19:00:00', 'UTC'))
+        monthly['current']['start'] = next_start(monthly)
+        self.assertEqual(next_start(monthly), local_instant('2026-06-30T19:00:00', 'UTC'))
+
+        bimonthly = await self.create(recurrence='bimonthly', local_start='2026-03-31T19:00:00', zone='UTC')
+        self.assertEqual(next_start(bimonthly), local_instant('2026-05-26T19:00:00', 'UTC'))
+
+    async def test_directory_members_lookup_and_cache(self):
+        from events_service.directory import DiscordDirectory
+        calls = []
+        class FakeClient:
+            async def call(self, method, **kwargs):
+                calls.append((method, kwargs))
+                return {u: {'id': u, 'name': f'User {u}', 'avatar': f'https://cdn.example/{u}.png'} for u in kwargs['users']}
+        directory = DiscordDirectory(FakeClient(), EventsConfig(main_guild=1, staff_guild=2))
+        first = await directory.members(['111', '222', 'bad-id', '111'])
+        self.assertEqual(first['111']['name'], 'User 111')
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][1]['users'], ['111', '222'])
+        second = await directory.members(['111', '222'])
+        self.assertEqual(second['222']['avatar'], 'https://cdn.example/222.png')
+        self.assertEqual(len(calls), 1)

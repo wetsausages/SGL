@@ -414,7 +414,7 @@ class CommitmentView(OwnedView):
     def __init__(self, adapter, surface, user, event, list_id, audience):
         super().__init__(user)
         choices = [('Join this occurrence', 'join', False), ('Withdraw this occurrence', 'withdraw', False)]
-        if event['config']['weekly']:
+        if event['config'].get('recurrence', 'none') != 'none':
             if audience == 'public':
                 choices = [('Subscribe', 'join', True), ('Stop subscription', 'withdraw', True)]
             else:

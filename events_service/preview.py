@@ -56,16 +56,16 @@ async def build_preview(port):
     config = EventsConfig(origin=f'http://127.0.0.1:{port}')
     service = EventService(repo, config, authority)
     actor=Actor('preview-lead','web')
-    def settings(name, days=2, minimum=0, weekly=False):
-        return {'name':name,'description':'Community Splitgate matches, hosted by the SGL team. Everyone is welcome.','zone':'UTC','local_start':(datetime.now()+timedelta(days=days)).strftime('%Y-%m-%dT19:00'),'duration':7200,'weekly':weekly,'lists':[{'id':'host','name':'Lobby hosts','audience':'staff','minimum':minimum},{'id':'players','name':'Interested','audience':'public'}],'native_list':'players','reminders':[3600],'voice_channel':'123456789012345678'}
-    await service.create(actor,settings('Friday Night Splitgate',2,2,True),'seed-weekly')
+    def settings(name, days=2, minimum=0, recurrence='none'):
+        return {'name':name,'description':'Community Splitgate matches, hosted by the SGL team. Everyone is welcome.','zone':'UTC','local_start':(datetime.now()+timedelta(days=days)).strftime('%Y-%m-%dT19:00'),'duration':7200,'recurrence':recurrence,'lists':[{'id':'host','name':'Lobby hosts','audience':'staff','minimum':minimum},{'id':'players','name':'Interested','audience':'public'}],'native_list':'players','reminders':[3600],'voice_channel':'123456789012345678'}
+    await service.create(actor,settings('Friday Night Splitgate',2,2,'weekly'),'seed-weekly')
     await service.create(actor,settings('Community custom games',4),'seed-custom')
     live=await service.create(actor,settings('Open lobby warmup',1),'seed-live')
     await service.command(actor,live['id'],'start',{},live['revision'],'seed-start')
     archived=await service.create(actor,settings('Arena practice night',1),'seed-old')
     archived=await service.command(actor,archived['id'],'start',{},archived['revision'],'seed-old-start')
     await service.command(actor,archived['id'],'end',{},archived['revision'],'seed-old-end')
-    await service.templates(actor,'create',{'name':'Weekly hosted session','description':'Two hosts, open player interest, weekly schedule.','config':settings('Weekly community session',2,2,True)})
+    await service.templates(actor,'create',{'name':'Weekly hosted session','description':'Two hosts, open player interest, weekly schedule.','config':settings('Weekly community session',2,2,'weekly')})
     await db.execute("UPDATE events_work SET status='uncertain',error='Preview example: response lost after sending' WHERE key=(SELECT key FROM events_work LIMIT 1)")
     server=PreviewWeb(service)
     task = None

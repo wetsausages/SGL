@@ -1,9 +1,12 @@
 ﻿from __future__ import annotations
+import time
 from events_service.models import Forbidden
 
 class DiscordDirectory:
     """Application-owned role policy over generic Discord facts."""
-    def __init__(self, client, config): self.client,self.config=client,config
+    def __init__(self, client, config):
+        self.client,self.config=client,config
+        self._member_cache={}
     async def authority(self, user, surface):
         alias='main' if surface=='main' else 'staff'
         fact=await self.client.call('membership',guild=alias,user=str(user))
@@ -14,3 +17,12 @@ class DiscordDirectory:
         return {'member'}
     async def voice_channels(self):
         return await self.client.call('voice_channels',guild='main')
+    async def members(self, users):
+        now=time.time()
+        clean=[str(u) for u in dict.fromkeys(users) if str(u).isdigit()][:100]
+        missing=[u for u in clean if u not in self._member_cache or now-self._member_cache[u][0]>300]
+        if missing:
+            fetched=await self.client.call('members',guild='main',users=missing)
+            for u in missing:
+                if u in fetched: self._member_cache[u]=(now,fetched[u])
+        return {u:self._member_cache[u][1] for u in clean if u in self._member_cache}

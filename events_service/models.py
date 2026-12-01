@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import calendar
 import copy
 import uuid
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
+
+RECURRENCE_OPTIONS = ('none', 'weekly', 'biweekly', 'monthly', 'bimonthly')
 
 
 class EventError(ValueError):
@@ -41,7 +44,7 @@ def local_instant(value: str, zone: str, fold: int | None = None) -> float:
 
 def configuration(raw: dict, defaults, *, copy_ids=False):
     allowed = {'name', 'description', 'image', 'voice_channel', 'zone', 'local_start', 'fold',
-               'duration', 'weekly', 'lists', 'multiple_public', 'multiple_staff',
+               'duration', 'recurrence', 'lists', 'multiple_public', 'multiple_staff',
                'warning_seconds', 'cutoff_seconds', 'native_list', 'late_cutoff_confirmed', 'reminders',
                'staged'}
     if set(raw) - allowed:
@@ -62,11 +65,13 @@ def configuration(raw: dict, defaults, *, copy_ids=False):
     data.setdefault('reminders', [3600])
     if not isinstance(data['reminders'], list) or len(data['reminders']) > 10 or any(type(x) is not int or x <= 0 for x in data['reminders']):
         raise EventError('Reminders must contain up to 10 positive second offsets')
-    for flag in ('weekly', 'multiple_public', 'multiple_staff', 'staged'):
+    for flag in ('multiple_public', 'multiple_staff', 'staged'):
         if flag in data and type(data[flag]) is not bool:
-            raise EventError('Selection and recurrence flags must be booleans')
+            raise EventError('Selection and staging flags must be booleans')
     data.setdefault('duration', 7200)
-    data.setdefault('weekly', False)
+    data.setdefault('recurrence', 'none')
+    if data['recurrence'] not in RECURRENCE_OPTIONS:
+        raise EventError('Unsupported recurrence schedule')
     data.setdefault('multiple_public', False)
     data.setdefault('multiple_staff', False)
     data.setdefault('warning_seconds', defaults.warning_seconds)
@@ -128,8 +133,34 @@ def occurrence(config, ordinal, start, state='waiting'):
             'reason': None, 'archived': False}
 
 
+def is_recurring(config):
+    return config.get('recurrence', 'none') != 'none'
+
+
 def next_start(event):
     config = event['config']
-    local = datetime.fromtimestamp(event['current']['start'], ZoneInfo(config['zone'])).replace(tzinfo=None)
+    zone = config['zone']
+    rec = config.get('recurrence', 'none')
+    local = datetime.fromtimestamp(event['current']['start'], ZoneInfo(zone)).replace(tzinfo=None)
+    if rec == 'weekly':
+        target = local + timedelta(days=7)
+    elif rec == 'biweekly':
+        target = local + timedelta(days=14)
+    elif rec in ('monthly', 'bimonthly'):
+        anchor = datetime.fromisoformat(config['local_start'])
+        nth = (anchor.day - 1) // 7 + 1
+        step = 1 if rec == 'monthly' else 2
+        year, month = local.year, local.month + step
+        while month > 12:
+            year += 1
+            month -= 12
+        first_weekday = datetime(year, month, 1).weekday()
+        first_match = 1 + (anchor.weekday() - first_weekday) % 7
+        days_in_month = calendar.monthrange(year, month)[1]
+        matches = list(range(first_match, days_in_month + 1, 7))
+        day = matches[min(nth - 1, len(matches) - 1)]
+        target = datetime(year, month, day, anchor.hour, anchor.minute, anchor.second, anchor.microsecond)
+    else:
+        raise EventError('Event does not recur')
     # Explicit fold preference is retained, but nonexistent local times require intervention.
-    return local_instant((local + timedelta(days=7)).isoformat(), config['zone'], config.get('fold'))
+    return local_instant(target.isoformat(), zone, config.get('fold'))
