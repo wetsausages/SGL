@@ -405,6 +405,16 @@ class EventsTests(unittest.IsolatedAsyncioTestCase):
             await self.service.authorize(Actor('1', 'web', scopes=frozenset({'event_lead'})), 'admin')
         with self.assertRaises(Forbidden):
             await self.service.authorize(Actor('1', 'web', scopes=frozenset({'admin'})), 'event_staff')
+        event = await self.create()
+        joined = await self.service.command(
+            Actor('staff-web', 'web', scopes=frozenset({'event_staff'})),
+            event['id'],
+            'join',
+            {'list': event['current']['config']['lists'][0]['id'], 'audience': 'staff', 'occurrence': event['current']['id']},
+            event['revision'],
+            'web-staff-join',
+        )
+        self.assertTrue(any(m['user'] == 'staff-web' and m['active'] for m in joined['members']))
 
     async def test_events_config_loads_without_role_ids(self):
         import json
@@ -416,3 +426,112 @@ class EventsTests(unittest.IsolatedAsyncioTestCase):
         }), encoding='utf-8')
         cfg = EventsConfig.load(cfg_path)
         self.assertEqual((cfg.main_guild, cfg.staff_guild), (1, 2))
+
+    async def test_image_upload_and_validation(self):
+        from aiohttp import FormData
+        from aiohttp.test_utils import TestServer, TestClient
+        from events_service.web import EventsWeb
+        client = TestClient(TestServer(EventsWeb(self.service, proxy_token='p' * 32).app))
+        await client.start_server()
+        try:
+            headers = {'X-SGL-Proxy-Token': 'p' * 32, 'X-SGL-User': 'lead', 'X-SGL-CSRF': 'csrf', 'X-SGL-Origin': '', 'Origin': '', 'X-CSRF-Token': 'csrf', 'X-SGL-Scopes': 'event_lead'}
+            form = FormData()
+            form.add_field('file', b'\x89PNG\r\n\x1a\nfake-png', filename='banner.png', content_type='image/png')
+            resp = await client.post('/api/uploads', data=form, headers=headers)
+            self.assertEqual(resp.status, 200)
+            url = (await resp.json())['url']
+            self.assertTrue(url.startswith('uploads/') and url.endswith('.png'))
+            fetched = await client.get('/' + url, headers=headers)
+            self.assertEqual(fetched.status, 200)
+            self.assertEqual(await fetched.read(), b'\x89PNG\r\n\x1a\nfake-png')
+            created = await self.create(image=url)
+            self.assertEqual(created['config']['image'], url)
+
+            bad_form = FormData()
+            bad_form.add_field('file', b'not-an-image', filename='bad.txt', content_type='text/plain')
+            bad_resp = await client.post('/api/uploads', data=bad_form, headers=headers)
+            self.assertEqual(bad_resp.status, 400)
+            with self.assertRaises(EventError):
+                await self.create(image='uploads/../secret.png')
+        finally:
+            await client.close()
+
+    async def test_staged_event_lifecycle(self):
+        created = await self.service.create(
+            self.lead,
+            {
+                'name': 'Future Raid',
+                'description': 'Idea in backlog',
+                'zone': 'UTC',
+                'duration': 5400,
+                'staged': True,
+                'lists': [{'id': 'host', 'name': 'Host', 'audience': 'staff', 'minimum': 1}],
+            },
+            'stage-1',
+        )
+        self.assertEqual(created['current']['state'], 'staged')
+        self.assertIsNone(created['current']['start'])
+        self.assertIsNone(created['current']['end'])
+        self.assertEqual(created['current']['config']['duration'], 5400)
+        self.assertEqual(await self.db.fetch_all('SELECT kind FROM events_work'), [])
+
+        host_id = created['current']['config']['lists'][0]['id']
+
+        await self.service.tick()
+        fetched = await self.repo.get(created['id'])
+        self.assertEqual(fetched['current']['state'], 'staged')
+
+        for action, payload in [
+            ('join', {'list': host_id, 'audience': 'staff'}),
+            ('publish', {}),
+            ('start', {}),
+            ('cancel', {}),
+        ]:
+            with self.assertRaises(Conflict):
+                await self.service.command(
+                    self.staff if action == 'join' else self.lead,
+                    created['id'],
+                    action,
+                    payload,
+                    fetched['revision'],
+                    f'blocked-{action}',
+                )
+
+        edited = await self.service.command(
+            self.lead,
+            created['id'],
+            'edit',
+            {'changes': {'name': 'Refined Raid', 'duration': 7200}},
+            fetched['revision'],
+            'edit-staged',
+        )
+        self.assertEqual(edited['current']['state'], 'staged')
+        self.assertEqual(edited['current']['config']['name'], 'Refined Raid')
+        self.assertEqual(edited['current']['config']['duration'], 7200)
+        self.assertEqual(await self.db.fetch_all('SELECT kind FROM events_work'), [])
+
+        scheduled = await self.service.command(
+            self.lead,
+            created['id'],
+            'schedule',
+            {'changes': {'name': 'Launch Raid', 'local_start': '2030-01-10T18:00', 'zone': 'UTC'}},
+            edited['revision'],
+            'schedule-staged',
+        )
+        self.assertEqual(scheduled['id'], created['id'])
+        self.assertEqual(scheduled['current']['state'], 'waiting')
+        self.assertEqual(scheduled['current']['config']['name'], 'Launch Raid')
+        self.assertIsNotNone(scheduled['current']['start'])
+        self.assertEqual(scheduled['current']['end'] - scheduled['current']['start'], 7200)
+        kinds = [r['kind'] for r in await self.db.fetch_all('SELECT kind FROM events_work ORDER BY rowid')]
+        self.assertEqual(kinds, ['staff_thread', 'refresh'])
+
+        signed = await self.service.command(
+            self.staff,
+            created['id'],
+            'join',
+            {'list': host_id, 'audience': 'staff'},
+            scheduled['revision'],
+            'join-after-schedule',
+        )
+        self.assertTrue(signed['published'])

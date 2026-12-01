@@ -36,16 +36,8 @@ class EventService:
         if not allowed:
             raise Forbidden(f'{level} eligibility required')
 
-    async def create(self, actor, raw, key):
-        await self.authorize(actor, 'event_lead')
-        fingerprint = json.dumps([actor.user, actor.surface, 'create', raw], sort_keys=True)
-        async with self.repo.db.transaction() as db:
-            cached = self._cached(db, key, fingerprint)
-            if cached is not None:
-                return cached
-        cfg = configuration(raw, self.config, copy_ids=True)
+    def _validate_schedule(self, cfg, now):
         start = local_instant(cfg['local_start'], cfg['zone'], cfg.get('fold'))
-        now = self.clock()
         if start <= now:
             raise EventError('New events must start in the future')
         if cfg['weekly'] and cfg['duration'] >= 6 * 86400:
@@ -59,21 +51,37 @@ class EventService:
                 probe['current'] = occurrence(cfg, 1, following)
         if start - cfg['cutoff_seconds'] <= now and not cfg.get('late_cutoff_confirmed'):
             raise Conflict('Cutoff has passed; confirm immediate readiness evaluation or change cutoff')
+        return start
+
+    async def create(self, actor, raw, key):
+        await self.authorize(actor, 'event_lead')
         fingerprint = json.dumps([actor.user, actor.surface, 'create', raw], sort_keys=True)
         async with self.repo.db.transaction() as db:
             cached = self._cached(db, key, fingerprint)
             if cached is not None:
                 return cached
-            event = {'id': uid(), 'revision': 0, 'config': cfg, 'current': occurrence(cfg, 1, start),
+        cfg = configuration(raw, self.config, copy_ids=True)
+        staged = bool(cfg.pop('staged', False))
+        now = self.clock()
+        start = None if staged else self._validate_schedule(cfg, now)
+        async with self.repo.db.transaction() as db:
+            cached = self._cached(db, key, fingerprint)
+            if cached is not None:
+                return cached
+            occ = occurrence(cfg, 1, start, state='staged' if staged else 'waiting')
+            event = {'id': uid(), 'revision': 0, 'config': cfg, 'current': occ,
                      'members': [], 'skips': [], 'history': [], 'published': False, 'series_active': True,
                      'native': {}}
             self.repo.save(db, event, actor, 'create', now)
-            self.repo.enqueue(db, event, 'staff_thread', now, unique=f"{event['current']['id']}:staff_thread")
-            self._publish(db, event, now)
-            self._advance(db, event, now)
-            event['observed_at'] = now
-            self.repo.save(db, event, actor, 'creation_evaluated', now)
-            self.repo.enqueue(db, event, 'refresh', now)
+            if not staged:
+                self.repo.enqueue(db, event, 'staff_thread', now, unique=f"{occ['id']}:staff_thread")
+                self._publish(db, event, now)
+                self._advance(db, event, now)
+                event['observed_at'] = now
+                self.repo.save(db, event, actor, 'creation_evaluated', now)
+                self.repo.enqueue(db, event, 'refresh', now)
+            else:
+                event['observed_at'] = now
             self._cache(db, key, fingerprint, event)
             return event
 
@@ -124,6 +132,10 @@ class EventService:
                 self._signup(event, str(actor.user), action, payload)
             elif action == 'edit':
                 self._edit(event, payload)
+            elif action == 'schedule':
+                if occ['state'] != 'staged' or occ['archived']:
+                    raise Conflict('Only staged events can be scheduled')
+                self._schedule(db, event, payload, now)
             elif action == 'publish':
                 if occ['state'] != 'waiting' or occ['archived']:
                     raise Conflict('Only waiting events can be published')
@@ -156,14 +168,16 @@ class EventService:
                     self._cancel(db, event, now, 'Series ended')
             else:
                 raise EventError('Unknown action')
-            if action == 'edit' and not occ['cutoff_checked']:
+            if action in ('edit', 'schedule') and occ['state'] != 'staged' and not occ['cutoff_checked']:
                 self._advance(db, event, now)
-            self._publish(db, event, now)
+            if occ['state'] != 'staged':
+                self._publish(db, event, now)
             event['observed_at'] = now
             self.repo.save(db, event, actor, action, now)
-            if occ['state'] == 'waiting' and event['published'] and not ready(event):
-                self.repo.enqueue(db, event, 'shortage', now)
-            self.repo.enqueue(db, event, 'refresh', now)
+            if occ['state'] != 'staged':
+                if occ['state'] == 'waiting' and event['published'] and not ready(event):
+                    self.repo.enqueue(db, event, 'shortage', now)
+                self.repo.enqueue(db, event, 'refresh', now)
             self._cache(db, key, fingerprint, event)
             return event
 
@@ -172,6 +186,8 @@ class EventService:
         persistent = payload.get('persistent', False)
         if occ['archived'] or not event['series_active']:
             raise Conflict('Event is closed')
+        if occ['state'] == 'staged':
+            raise Conflict('Staged events cannot accept signups until scheduled')
         definition = next((x for x in occ['config']['lists'] if x['id'] == payload.get('list')), None)
         if definition is None or definition['audience'] != payload.get('audience', 'public'):
             raise Conflict('List changed or audience mismatch')
@@ -225,8 +241,10 @@ class EventService:
             raise Conflict('Closed occurrences cannot be edited')
         changes = payload.get('changes', {})
         allowed = {'name', 'description', 'image', 'voice_channel'}
-        if occ['state'] == 'waiting':
+        if occ['state'] in ('waiting', 'staged'):
             allowed |= {'lists', 'multiple_public', 'multiple_staff', 'native_list', 'warning_seconds', 'cutoff_seconds', 'reminders'}
+        if occ['state'] == 'staged':
+            allowed |= {'duration', 'weekly', 'zone', 'fold'}
         if set(changes) - allowed:
             raise EventError('Unsupported edit; schedule changes require cancel and recreate')
         scope = payload.get('scope', 'occurrence')
@@ -266,6 +284,23 @@ class EventService:
             for m in event['members']:
                 if m['list'] not in new:
                     m['active'] = False
+
+    def _schedule(self, db, event, payload, now):
+        occ = event['current']
+        changes = payload.get('changes') if isinstance(payload.get('changes'), dict) else payload
+        merged = {**occ['config'], **changes}
+        merged.pop('staged', None)
+        if 'lists' in merged and 'native_list' not in changes and merged.get('native_list') not in {x.get('id') for x in merged['lists']}:
+            merged['native_list'] = None
+        updated = configuration(merged, self.config)
+        updated.pop('staged', None)
+        start = self._validate_schedule(updated, now)
+        occ['config'] = updated
+        occ['start'] = start
+        occ['end'] = start + updated['duration']
+        occ['state'] = 'waiting'
+        event['config'] = copy.deepcopy(updated)
+        self.repo.enqueue(db, event, 'staff_thread', now, unique=f"{occ['id']}:staff_thread")
 
     def _publish(self, db, event, now, force=False):
         occ = event['current']
@@ -311,7 +346,7 @@ class EventService:
         # Bound each transaction; a very old series continues on the next tick.
         for _ in range(52):
             occ = event['current']
-            if occ['archived']:
+            if occ['state'] == 'staged' or occ['archived']:
                 break
             cutoff = occ['start'] - occ['config']['cutoff_seconds']
             if occ['state'] == 'waiting' and not occ['cutoff_checked'] and now >= cutoff:

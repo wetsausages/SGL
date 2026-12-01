@@ -42,7 +42,8 @@ def local_instant(value: str, zone: str, fold: int | None = None) -> float:
 def configuration(raw: dict, defaults, *, copy_ids=False):
     allowed = {'name', 'description', 'image', 'voice_channel', 'zone', 'local_start', 'fold',
                'duration', 'weekly', 'lists', 'multiple_public', 'multiple_staff',
-               'warning_seconds', 'cutoff_seconds', 'native_list', 'late_cutoff_confirmed', 'reminders'}
+               'warning_seconds', 'cutoff_seconds', 'native_list', 'late_cutoff_confirmed', 'reminders',
+               'staged'}
     if set(raw) - allowed:
         raise EventError('Unknown configuration fields')
     data = copy.deepcopy(raw)
@@ -61,7 +62,7 @@ def configuration(raw: dict, defaults, *, copy_ids=False):
     data.setdefault('reminders', [3600])
     if not isinstance(data['reminders'], list) or len(data['reminders']) > 10 or any(type(x) is not int or x <= 0 for x in data['reminders']):
         raise EventError('Reminders must contain up to 10 positive second offsets')
-    for flag in ('weekly', 'multiple_public', 'multiple_staff'):
+    for flag in ('weekly', 'multiple_public', 'multiple_staff', 'staged'):
         if flag in data and type(data[flag]) is not bool:
             raise EventError('Selection and recurrence flags must be booleans')
     data.setdefault('duration', 7200)
@@ -119,9 +120,10 @@ def ready(event):
                for x in event['current']['config']['lists'] if x['audience'] == 'staff')
 
 
-def occurrence(config, ordinal, start):
-    return {'id': uid(), 'ordinal': ordinal, 'start': start, 'end': start + config['duration'],
-            'config': copy.deepcopy(config), 'state': 'waiting', 'actual_start': None,
+def occurrence(config, ordinal, start, state='waiting'):
+    end = None if start is None else start + config['duration']
+    return {'id': uid(), 'ordinal': ordinal, 'start': start, 'end': end,
+            'config': copy.deepcopy(config), 'state': state, 'actual_start': None,
             'actual_end': None, 'cutoff_checked': False, 'warned': False, 'roster': None,
             'reason': None, 'archived': False}
 
