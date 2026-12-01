@@ -22,7 +22,7 @@ class DiscordDirectory:
         clean=[str(u) for u in dict.fromkeys(users) if str(u).isdigit()][:100]
         missing=[u for u in clean if u not in self._member_cache or now-self._member_cache[u][0]>300]
         if missing:
-            fetched=await self.client.call('members',guild='main',users=missing)
+            fetched=await self.client.call('members',guild='staff',users=missing)
             for u in missing:
                 if u in fetched: self._member_cache[u]=(now,fetched[u])
         return {u:self._member_cache[u][1] for u in clean if u in self._member_cache}
