@@ -157,6 +157,11 @@ tr:last-child td { border-bottom: 0; }
 .tabs { display: flex; gap: 8px; margin: 20px 0; }
 .tabs a { padding: 9px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
 details { border-top: 1px solid var(--line-soft); padding: 14px 0; }
+.tpl-details { margin-top: 12px; padding: 10px 0 0; }
+.tpl-details summary { font-size: 0.88rem; color: var(--muted); }
+.tpl-details p { margin: 10px 0; font-size: 0.88rem; }
+.tpl-lists { display: grid; gap: 6px; margin-top: 8px; }
+.tpl-list-item { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: var(--bg); border: 1px solid var(--line-soft); border-radius: 6px; padding: 7px 10px; font-size: 0.86rem; }
 summary { cursor: pointer; font-weight: 600; color: var(--text); }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.85rem; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 16px; max-height: 400px; overflow: auto; color: #cbd5e1; }
 
