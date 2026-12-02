@@ -182,6 +182,7 @@ dialog .actions { justify-content: flex-end; margin-top: 24px; }
 .expand-staff { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
 .expand-staff h3 { margin: 0 0 12px; font-size: 0.92rem; color: #cbd5e1; }
 .expand-duty { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line-soft); }
+.expand-duty small { display: inline; margin-top: 0; }
 .expand-duty:first-of-type { border-top: 0; padding-top: 0; }
 .expand-duty:last-of-type { padding-bottom: 0; }
 .expand-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line-soft); font-size: 0.9rem; }
