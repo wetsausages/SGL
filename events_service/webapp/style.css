@@ -186,6 +186,17 @@ dialog .actions { justify-content: flex-end; margin-top: 24px; }
 .expand-duty:last-of-type { padding-bottom: 0; }
 .expand-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line-soft); font-size: 0.9rem; }
 .event-banner { display: block; width: 100%; max-height: 280px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); margin-top: 18px; }
+.view-toggle { display: inline-flex; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 3px; gap: 3px; }
+.view-toggle button { border: 0; background: transparent; padding: 0.42rem 0.8rem; font-size: 0.88rem; color: var(--muted); border-radius: 6px; }
+.view-toggle button.active { background: var(--accent-soft); color: #93c5fd; }
+.agenda { display: grid; gap: 22px; }
+.agenda-group { display: grid; gap: 10px; }
+.agenda-day { margin: 0; font-size: 0.88rem; text-transform: uppercase; letter-spacing: 0.06em; color: #93c5fd; padding-bottom: 6px; border-bottom: 1px solid var(--line-soft); }
+.agenda-item { background: var(--bg); border: 1px solid var(--line-soft); border-radius: 8px; overflow: hidden; }
+.agenda-row { display: grid; grid-template-columns: auto 150px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 14px 16px; }
+.agenda-time strong { display: block; font-size: 0.94rem; color: var(--text); }
+.agenda-time small, .agenda-main small { display: block; margin-top: 3px; color: var(--muted); }
+.agenda-expand { padding: 16px 20px; border-top: 1px solid var(--line-soft); background: rgba(19, 29, 49, 0.5); }
 .signin { max-width: 520px; margin: 10vh auto; }
 .metrics-note { margin-top: 8px; font-size: 0.85rem; color: var(--muted); }
 
