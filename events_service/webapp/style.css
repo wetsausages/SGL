@@ -145,11 +145,16 @@ tr:last-child td { border-bottom: 0; }
 .progress { height: 5px; background: var(--surface-2); border-radius: 4px; margin-top: 8px; overflow: hidden; }
 .progress span { height: 100%; background: var(--accent); display: block; }
 
-.list-row { display: grid; grid-template-columns: 120px 1.6fr 1fr 1fr auto; align-items: end; gap: 12px; padding: 16px 0; border-bottom: 1px solid var(--line-soft); }
-.list-row input[name=list_emoji] { text-align: center; }
-.emoji-cell { display: grid; gap: 6px; }
-.emoji-cell select { padding: 0.35rem 26px 0.35rem 0.5rem; font-size: 0.8rem; }
-.emoji-icon { width: 18px; height: 18px; vertical-align: -3px; object-fit: contain; }
+.list-row { display: grid; grid-template-columns: 76px 1.7fr 1fr 1fr auto; align-items: end; gap: 12px; padding: 16px 0; border-bottom: 1px solid var(--line-soft); }
+.emoji-trigger { width: 100%; height: 42px; display: inline-flex; align-items: center; justify-content: center; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; font-size: 1.15rem; padding: 0; }
+.emoji-trigger:hover { border-color: var(--accent); background: var(--surface-2); }
+.emoji-icon { width: 20px; height: 20px; vertical-align: -4px; object-fit: contain; }
+.emoji-picker { display: grid; gap: 16px; margin-top: 12px; }
+.emoji-custom-row { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; }
+.emoji-section { display: grid; gap: 8px; }
+.emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: 6px; max-height: 180px; overflow-y: auto; padding: 2px; }
+.emoji-tile { height: 40px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 1.2rem; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; }
+.emoji-tile:hover, .emoji-tile.active { border-color: var(--accent); background: var(--accent-soft); }
 .list-row input[type=radio] { width: auto; }
 
 .help { padding: 14px 16px; background: var(--surface-2); color: #cbd5e1; border: 1px solid var(--line); border-radius: 8px; font-size: 0.9rem; line-height: 1.5; }
