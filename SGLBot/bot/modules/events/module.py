@@ -14,7 +14,8 @@ if (_repo_root / 'events_service').is_dir() and str(_repo_root) not in sys.path:
 from events_service.config import EventsConfig, resolve_config_path
 from bot.modules.events.client import RemoteEvents
 from events_service.transport import RPCClient, internal_token
-from bot.modules.events.discord_adapter import DiscordEvents, BoardView
+from bot.modules.events.discord_adapter import DiscordEvents
+from bot.modules.events.views import BoardView
 
 
 

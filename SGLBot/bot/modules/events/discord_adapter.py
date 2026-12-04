@@ -6,6 +6,8 @@ from datetime import datetime, timezone
 import discord
 from events_service.models import EventError, Forbidden, effective
 from events_service.contracts import Actor
+from bot.modules.events.embeds import build_board_embed, build_event_embed, visible_events
+from bot.modules.events.views import BoardView
 
 
 class DiscordEvents:
@@ -57,17 +59,7 @@ class DiscordEvents:
         await self.repo.remember(key, remote, data)
 
     def embed(self, occ):
-        cfg = occ['config']
-        embed = discord.Embed(title=cfg['name'], description=cfg.get('description', '')[:3000])
-        embed.add_field(name='When', value=f"<t:{int(occ['start'])}:F> – <t:{int(occ['end'])}:t>")
-        embed.add_field(name='Status', value=occ['state'].replace('_', ' ').title())
-        if cfg.get('voice_channel'):
-            embed.add_field(name='Voice', value=f"<#{cfg['voice_channel']}>")
-        if occ.get('reason'):
-            embed.add_field(name='Details', value=occ['reason'][:1000])
-        if cfg.get('image'):
-            embed.set_image(url=cfg['image'])
-        return embed
+        return build_event_embed(occ, self.config.origin)
 
     async def message(self, key, channel, embed, *, content=None, view=None):
         known = await self.resource(key)
@@ -92,14 +84,11 @@ class DiscordEvents:
     async def refresh(self):
         events = await self.repo.all()
         for surface in ('main', 'staff'):
-            visible = [e for e in events if not e['current']['archived'] and (surface == 'staff' or e['published'])]
-            lines = [f"**{e['current']['config']['name']}** · <t:{int(e['current']['start'])}:R> · {e['current']['state']}" for e in visible]
-            # Full selection is paginated privately, the shared display is bounded.
-            description = '\n'.join(lines)
-            if len(description) > 3800:
-                description = description[:3700].rsplit('\n', 1)[0] + '\nMore events: use Browse events below.'
-            await self.message('board:' + surface, await self.channel(surface + '_board'), discord.Embed(title='SGL Events', description=description or 'No scheduled events.'), view=BoardView(self, surface))
+            visible = visible_events(events, surface)
+            await self.message('board:' + surface, await self.channel(surface + '_board'), build_board_embed(visible, surface), view=BoardView(self, surface, visible))
         for event in events:
+            if event['current']['state'] == 'staged':
+                continue
             await self.sync_role(event)
             await self.sync_native(event)
             occ = event['current']
@@ -257,7 +246,7 @@ class DiscordEvents:
         events = await self.repo.all()
         checked = set()
         for event in events:
-            if event['current']['archived']:
+            if event['current']['archived'] or event['current']['state'] == 'staged':
                 continue
             definitions = {x['id']: x for x in event['current']['config']['lists']}
             for member in event['members']:
@@ -329,155 +318,3 @@ class DiscordEvents:
                 from contextlib import suppress
                 with suppress(asyncio.CancelledError):
                     await heartbeat
-
-
-class BoardView(discord.ui.View):
-    def __init__(self, adapter, surface):
-        super().__init__(timeout=None)
-        self.adapter, self.surface = adapter, surface
-        button = discord.ui.Button(label='Browse events / sign up', custom_id='sgl:events:' + surface)
-        button.callback = self.open
-        self.add_item(button)
-
-    async def open(self, interaction):
-        expected = self.adapter.config.main_guild if self.surface == 'main' else self.adapter.config.staff_guild
-        if interaction.guild_id != expected:
-            await interaction.response.send_message('Use the SGL server event board.', ephemeral=True)
-            return
-        await interaction.response.defer(ephemeral=True)
-        events = [e for e in await self.adapter.repo.all() if not e['current']['archived'] and (self.surface == 'staff' or e['published'])]
-        await interaction.followup.send('Choose an event.', view=EventPicker(self.adapter, self.surface, str(interaction.user.id), events), ephemeral=True)
-
-
-class OwnedView(discord.ui.View):
-    def __init__(self, user):
-        super().__init__(timeout=300)
-        self.user = user
-
-    async def interaction_check(self, interaction):
-        return str(interaction.user.id) == self.user
-
-
-class EventPicker(OwnedView):
-    def __init__(self, adapter, surface, user, events, page=0):
-        super().__init__(user)
-        self.adapter, self.surface, self.events, self.page = adapter, surface, events, page
-        options = [discord.SelectOption(label=e['current']['config']['name'][:100], value=e['id']) for e in events[page * 25:(page + 1) * 25]]
-        if options:
-            select = discord.ui.Select(placeholder='Select an event', options=options)
-            async def chosen(interaction):
-                event = await adapter.repo.get(select.values[0])
-                detail = adapter.embed(event['current'])
-                roster = event['current']['roster'] or effective(event)
-                for item in event['current']['config']['lists']:
-                    users = roster.get(item['id'], [])
-                    detail.add_field(name=item['name'], value=(', '.join('<@' + u + '>' for u in users) or 'No signups')[:1000], inline=False)
-                    if len(detail.fields) >= 25 or len(detail) > 4800:
-                        break
-                try:
-                    await interaction.response.edit_message(content='Choose a signup list.', embed=detail, view=ListPicker(adapter, surface, user, event))
-                except discord.HTTPException:
-                    await interaction.response.edit_message(content='Choose a signup list.', embed=detail, view=ListPicker(adapter, surface, user, event, include_emoji=False))
-            select.callback = chosen
-            self.add_item(select)
-        for direction, label in ((-1, 'Previous'), (1, 'Next')):
-            target = page + direction
-            if 0 <= target and target * 25 < len(events):
-                button = discord.ui.Button(label=label)
-                async def navigate(interaction, target=target):
-                    await interaction.response.edit_message(view=EventPicker(adapter, surface, user, events, target))
-                button.callback = navigate
-                self.add_item(button)
-
-
-def _partial_emoji(raw):
-    if not raw:
-        return None
-    try:
-        return discord.PartialEmoji.from_str(raw)
-    except Exception:
-        return None
-
-
-class ListPicker(OwnedView):
-    def __init__(self, adapter, surface, user, event, *, include_emoji=True):
-        super().__init__(user)
-        audience = 'public' if surface == 'main' else 'staff'
-        lists = [x for x in event['current']['config']['lists'] if x['audience'] == audience]
-        manage = discord.ui.Button(label='Manage event')
-        async def manage_event(interaction):
-            try:
-                await adapter.service.authorize(Actor(user, surface))
-                await interaction.response.edit_message(content='Event controls (permissions are checked again on confirmation).', view=ManagementView(adapter, surface, user, event))
-            except EventError as error:
-                await interaction.response.send_message(str(error), ephemeral=True)
-        manage.callback = manage_event
-        self.add_item(manage)
-        if not lists:
-            return
-        select = discord.ui.Select(placeholder='Choose your duty / interest', options=[discord.SelectOption(label=x['name'], value=x['id'], emoji=_partial_emoji(x.get('emoji')) if include_emoji else None) for x in lists])
-        async def chosen(interaction):
-            await interaction.response.edit_message(content='Choose commitment and action. Switching lists replaces your current selection when multiple choices are disabled.', view=CommitmentView(adapter, surface, user, event, select.values[0], audience))
-        select.callback = chosen
-        self.add_item(select)
-
-
-class CommitmentView(OwnedView):
-    def __init__(self, adapter, surface, user, event, list_id, audience):
-        super().__init__(user)
-        choices = [('Join this occurrence', 'join', False), ('Withdraw this occurrence', 'withdraw', False)]
-        if event['config'].get('recurrence', 'none') != 'none':
-            if audience == 'public':
-                choices = [('Subscribe', 'join', True), ('Stop subscription', 'withdraw', True)]
-            else:
-                choices += [('Commit every week', 'join', True), ('Stop recurring commitment', 'withdraw', True), ('Skip this occurrence', 'skip', True)]
-        for label, action, persistent in choices:
-            button = discord.ui.Button(label=label)
-            async def run(interaction, action=action, persistent=persistent):
-                await interaction.response.defer(ephemeral=True)
-                try:
-                    await adapter.service.command(Actor(user, surface), event['id'], action,
-                        {'list': list_id, 'audience': audience, 'persistent': persistent, 'occurrence': event['current']['id']}, event['revision'], str(interaction.id))
-                    await interaction.followup.send('Your signup has been updated.', ephemeral=True)
-                except EventError as error:
-                    if str(error) == 'Confirm switching your existing commitments':
-                        roster = effective(event)
-                        names = [x['name'] for x in event['current']['config']['lists'] if x['audience'] == audience and user in roster.get(x['id'], []) and x['id'] != list_id]
-                        payload = {'list': list_id, 'audience': audience, 'persistent': persistent, 'occurrence': event['current']['id'], 'confirm_switch': True}
-                        await interaction.followup.send('Replace your choices: ' + ', '.join(names) + (' for this occurrence only.' if not persistent else ' for this and future occurrences.'), view=ActionConfirmation(adapter, surface, user, event, action, payload), ephemeral=True)
-                    else:
-                        await interaction.followup.send(str(error), ephemeral=True)
-            button.callback = run
-            self.add_item(button)
-
-
-class ActionConfirmation(OwnedView):
-    def __init__(self, adapter, surface, user, event, action, payload):
-        super().__init__(user)
-        button = discord.ui.Button(label='Confirm ' + action.replace('_', ' '), style=discord.ButtonStyle.primary)
-        async def confirm(interaction):
-            await interaction.response.defer(ephemeral=True)
-            try:
-                await adapter.service.command(Actor(user, surface), event['id'], action, payload, event['revision'], str(interaction.id))
-                await interaction.followup.send('Saved. Discord updates are queued.', ephemeral=True)
-            except EventError as error:
-                await interaction.followup.send(str(error), ephemeral=True)
-        button.callback = confirm
-        self.add_item(button)
-
-
-class ManagementView(OwnedView):
-    def __init__(self, adapter, surface, user, event):
-        super().__init__(user)
-        for action in ('publish', 'start', 'end', 'cancel', 'end_series'):
-            button = discord.ui.Button(label=action.replace('_', ' ').title())
-            async def select(interaction, action=action):
-                text = {'end_series': 'Stop future occurrences. A running event finishes normally; an upcoming occurrence is cancelled.', 'cancel': 'Cancel this occurrence; it stays visible until its scheduled end.', 'publish': 'Publish now changes visibility only; staffing requirements still apply.'}.get(action, 'Confirm this lifecycle change.')
-                await interaction.response.edit_message(content=text, view=ActionConfirmation(adapter, surface, user, event, action, {}))
-            button.callback = select
-            self.add_item(button)
-        button = discord.ui.Button(label='Extend by 30 minutes')
-        async def extend(interaction):
-            await interaction.response.edit_message(content='Extend the running event by 30 minutes?', view=ActionConfirmation(adapter, surface, user, event, 'extend', {'end': event['current']['end'] + 1800}))
-        button.callback = extend
-        self.add_item(button)
