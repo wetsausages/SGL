@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 import json
 from datetime import datetime, timezone
 import discord
@@ -82,6 +83,18 @@ class DiscordEvents:
         return message
 
     async def refresh(self):
+        if hasattr(self.service, 'settings'):
+            try:
+                live = await self.service.settings()
+                self.config = replace(
+                    self.config,
+                    channels={k: int(v) for k, v in live['channels'].items()},
+                    join_url=live['join_url'],
+                    warning_seconds=live['warning_seconds'],
+                    cutoff_seconds=live['cutoff_seconds'],
+                )
+            except Exception:
+                pass
         events = await self.repo.all()
         for surface in ('main', 'staff'):
             visible = visible_events(events, surface)

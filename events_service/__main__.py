@@ -42,6 +42,7 @@ def handlers(service):
         'pending_notices': repo.pending_notices, 'explicit_actors': repo.explicit_actors,
         'claim_work': claim_work, 'renew_work': renew_work, 'finish_work': repo.finish_work,
         'authorize': authorize, 'command': command,
+        'settings': lambda: {'channels': dict(service.config.channels), 'join_url': service.config.join_url, 'warning_seconds': service.config.warning_seconds, 'cutoff_seconds': service.config.cutoff_seconds},
         'native_input': service.native_input, 'lose_eligibility': service.lose_eligibility,
     }
 
@@ -62,7 +63,8 @@ async def run():
     _load_dotenv()
     logging.basicConfig(level=logging.INFO)
     logger = logging.getLogger('events_service')
-    config = EventsConfig.load(resolve_config_path('EVENTS_CONFIG'))
+    config_path = resolve_config_path('EVENTS_CONFIG')
+    config = EventsConfig.load(config_path)
     token = internal_token()
     discord_api_key = os.environ.get('EVENTS_DISCORD_API_KEY', '')
     if len(discord_api_key) < 32:
@@ -75,7 +77,7 @@ async def run():
         await database.open()
         repository = EventRepository(database)
         await repository.migrate()
-        service = EventService(repository, config, directory.authority)
+        service = EventService(repository, config, directory.authority, config_path=config_path)
         service.directory = directory
         public = EventsWeb(service)
         internal = RPCServer(handlers(service), token, os.environ.get('EVENTS_INTERNAL_HOST', '127.0.0.1'), int(os.environ.get('EVENTS_INTERNAL_PORT', '8082')))

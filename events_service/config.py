@@ -53,3 +53,13 @@ class EventsConfig:
         if min(value.interval, value.freshness, value.max_attempts) <= 0:
             raise ValueError('Events timing/retry values must be positive')
         return value
+
+    def save_settings(self, path: Path, *, channels: dict[str, int], join_url: str, warning_seconds: int, cutoff_seconds: int) -> 'EventsConfig':
+        raw = json.loads(path.read_text(encoding='utf-8-sig')) if path.exists() else {}
+        raw['channels'] = {k: int(v) for k, v in channels.items()}
+        raw['join_url'] = join_url
+        raw['warning_seconds'] = int(warning_seconds)
+        raw['cutoff_seconds'] = int(cutoff_seconds)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(raw, indent=2) + '\n', encoding='utf-8')
+        return type(self).load(path)

@@ -68,22 +68,25 @@ class IntegrationAPI:
                 if guild is None or getattr(guild, 'unavailable', False) or not self.bot.is_ready():
                     raise web.HTTPServiceUnavailable(text='Guild unavailable')
                 result=[{'id':str(e.id),'name':e.name,'animated':bool(e.animated),'tag':f'<{"a" if e.animated else ""}:{e.name}:{e.id}>','url':str(e.url)} for e in getattr(guild,'emojis',()) if getattr(e,'available',True)]
-            elif method=='voice_channels':
+            elif method in ('voice_channels', 'text_channels'):
                 if guild is None or getattr(guild, 'unavailable', False) or not self.bot.is_ready():
                     raise web.HTTPServiceUnavailable(text='Guild unavailable')
-                cached_voice=getattr(guild,'voice_channels',None)
-                if isinstance(cached_voice,list) and cached_voice:
-                    categories={c.id:c.name for c in getattr(guild,'categories',())}
-                    voice=cached_voice
+                want_voice = method == 'voice_channels'
+                attr = 'voice_channels' if want_voice else 'text_channels'
+                kind = discord.VoiceChannel if want_voice else discord.TextChannel
+                cached = getattr(guild, attr, None)
+                if isinstance(cached, list) and cached:
+                    categories = {c.id: c.name for c in getattr(guild, 'categories', ())}
+                    items = cached
                 else:
                     try:
-                        channels=await guild.fetch_channels()
-                        categories={c.id:c.name for c in channels if isinstance(c,discord.CategoryChannel)}
-                        voice=[c for c in channels if isinstance(c,discord.VoiceChannel)]
+                        channels = await guild.fetch_channels()
+                        categories = {c.id: c.name for c in channels if isinstance(c, discord.CategoryChannel)}
+                        items = [c for c in channels if isinstance(c, kind)]
                     except discord.InvalidData:
-                        categories={c.id:c.name for c in getattr(guild,'categories',())}
-                        voice=list(getattr(guild,'voice_channels',()))
-                result=[{'id':str(c.id),'name':c.name,'category_id':str(c.category_id) if c.category_id else None,'category':categories.get(c.category_id),'position':c.position} for c in voice if guild.me and c.permissions_for(guild.me).view_channel]
+                        categories = {c.id: c.name for c in getattr(guild, 'categories', ())}
+                        items = list(getattr(guild, attr, ()))
+                result = [{'id': str(c.id), 'name': c.name, 'category_id': str(c.category_id) if c.category_id else None, 'category': categories.get(c.category_id), 'position': c.position} for c in items if guild.me and c.permissions_for(guild.me).view_channel]
             else: raise web.HTTPNotFound(text='Unknown integration operation')
             return web.json_response({'result':result})
         except web.HTTPException as error:

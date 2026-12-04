@@ -57,3 +57,6 @@ class RemoteEvents:
 
     async def lose_eligibility(self, user, audience):
         return await self.client.call('lose_eligibility', user=user, audience=audience)
+
+    async def settings(self):
+        return await self.client.call('settings')

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+from dataclasses import replace
 import json
 import time
 from dataclasses import dataclass
@@ -13,11 +14,12 @@ from events_service.contracts import Actor
 
 
 class EventService:
-    def __init__(self, repository, config, authority, clock=time.time):
+    def __init__(self, repository, config, authority, clock=time.time, *, config_path=None):
         self.repo = repository
         self.config = config
         self.authority = authority
         self.clock = clock
+        self.config_path = config_path
 
     async def authorize(self, actor, level='event_staff'):
         if actor.surface not in ('main', 'staff', 'web'):
@@ -525,3 +527,55 @@ class EventService:
                 raise EventError('Unknown template action')
             db.execute('INSERT INTO events_audit(event_id,at,actor,source,action,snapshot) VALUES (?,?,?,?,?,?)', (template_id, self.clock(), actor.user, actor.surface, 'template_' + action, json.dumps(result)))
             return result
+
+    async def get_settings(self, actor):
+        await self.authorize(actor, 'event_lead')
+        return {
+            'channels': dict(self.config.channels),
+            'join_url': self.config.join_url,
+            'warning_seconds': self.config.warning_seconds,
+            'cutoff_seconds': self.config.cutoff_seconds,
+        }
+
+    async def update_settings(self, actor, payload):
+        await self.authorize(actor, 'event_lead')
+        if not isinstance(payload, dict):
+            raise EventError('Invalid settings payload')
+        raw_channels = payload.get('channels')
+        required_keys = ('main_board', 'staff_board', 'announcements', 'archive')
+        if not isinstance(raw_channels, dict) or set(raw_channels) != set(required_keys):
+            raise EventError('All four event channels (main_board, staff_board, announcements, archive) are required')
+        channels = {}
+        for k in required_keys:
+            val = str(raw_channels.get(k, '')).strip()
+            if not val.isdigit() or int(val) <= 0:
+                raise EventError(f'Channel {k} must be a valid Discord channel ID')
+            channels[k] = int(val)
+        join_url = str(payload.get('join_url', '')).strip()
+        if not join_url.startswith('https://') or len(join_url) > 300:
+            raise EventError('Join URL must be an HTTPS URL (at most 300 characters)')
+        warning_seconds = payload.get('warning_seconds')
+        cutoff_seconds = payload.get('cutoff_seconds')
+        if type(warning_seconds) is not int or warning_seconds < 0 or type(cutoff_seconds) is not int or cutoff_seconds < 0:
+            raise EventError('Warning and cutoff offsets must be nonnegative integer seconds')
+        directory = getattr(self, 'directory', None)
+        if directory is not None and hasattr(directory, 'text_channels'):
+            by_guild = await directory.text_channels()
+            for key, guild_alias in (('main_board', 'main'), ('announcements', 'main'), ('staff_board', 'staff'), ('archive', 'staff')):
+                known = {str(c['id']) for c in by_guild.get(guild_alias, ())}
+                if known and str(channels[key]) not in known:
+                    raise EventError(f'{key} must be a text channel in the {guild_alias} server')
+        if self.config_path is not None:
+            updated = self.config.save_settings(self.config_path, channels=channels, join_url=join_url, warning_seconds=warning_seconds, cutoff_seconds=cutoff_seconds)
+        else:
+            updated = replace(self.config, channels=channels, join_url=join_url, warning_seconds=warning_seconds, cutoff_seconds=cutoff_seconds)
+        self.config = updated
+        result = {
+            'channels': dict(updated.channels),
+            'join_url': updated.join_url,
+            'warning_seconds': updated.warning_seconds,
+            'cutoff_seconds': updated.cutoff_seconds,
+        }
+        async with self.repo.db.transaction() as db:
+            db.execute('INSERT INTO events_audit(event_id,at,actor,source,action,snapshot) VALUES (?,?,?,?,?,?)', ('settings', self.clock(), actor.user, actor.surface, 'settings_update', json.dumps(result)))
+        return result

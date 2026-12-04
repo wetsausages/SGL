@@ -18,6 +18,14 @@ class DiscordDirectory:
         return {'member'}
     async def voice_channels(self):
         return await self.client.call('voice_channels',guild='main')
+    async def text_channels(self):
+        out={}
+        for alias in ('main','staff'):
+            try:
+                out[alias]=await self.client.call('text_channels',guild=alias)
+            except Exception:
+                out[alias]=[]
+        return out
     async def emojis(self):
         now=time.time()
         if self._emoji_cache and now-self._emoji_cache[0]<=300:

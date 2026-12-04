@@ -33,8 +33,10 @@ class EventsWeb:
             web.get('/admin/', self.index),
             web.get('/api/session', self.identity),
             web.get('/api/directory/voice-channels', self.voice_channels),
+            web.get('/api/directory/text-channels', self.text_channels),
             web.get('/api/directory/emojis', self.emojis),
             web.get('/api/directory/members', self.members),
+            web.get('/api/settings', self.settings), web.post('/api/settings', self.settings),
             web.post('/api/uploads', self.upload),
             web.get('/api/events', self.events), web.post('/api/events', self.create),
             web.get('/api/events/{id}', self.event),
@@ -154,6 +156,17 @@ class EventsWeb:
         if directory is None:
             raise web.HTTPServiceUnavailable(text='Discord directory is not connected')
         return web.json_response(await directory.voice_channels())
+
+    async def text_channels(self, request):
+        directory = getattr(self.service, 'directory', None)
+        if directory is None:
+            return web.json_response({'main': [], 'staff': []})
+        return web.json_response(await directory.text_channels())
+
+    async def settings(self, request):
+        if request.method == 'GET':
+            return web.json_response(await self.service.get_settings(request['actor']))
+        return web.json_response(await self.service.update_settings(request['actor'], await request.json()))
 
     async def emojis(self, request):
         directory = getattr(self.service, 'directory', None)

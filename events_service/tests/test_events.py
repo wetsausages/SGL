@@ -613,3 +613,58 @@ class EventsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ok_ev['current']['config']['lists'][0]['emoji'], '<:staff:222222222222222222>')
         with self.assertRaises(EventError):
             await self.create(native_list=None, lists=[{'id': 'l1', 'name': 'Host', 'audience': 'staff', 'emoji': '<:outsider:999999999999999999>'}])
+
+    async def test_event_lead_settings_management(self):
+        import json
+        from aiohttp.test_utils import TestServer, TestClient
+        from events_service.web import EventsWeb
+
+        cfg_path = Path(self.temp.name) / 'events.json'
+        cfg_path.write_text(json.dumps({
+            'main_guild': 1,
+            'staff_guild': 2,
+            'origin': 'https://staff.sglifers.com',
+            'channels': {'main_board': 10, 'staff_board': 20, 'announcements': 11, 'archive': 21},
+            'join_url': 'https://discord.gg/sglifers',
+        }), encoding='utf-8')
+        self.service.config = EventsConfig.load(cfg_path)
+        self.service.config_path = cfg_path
+
+        class FakeDirectory:
+            async def text_channels(self):
+                return {
+                    'main': [{'id': '10', 'name': 'events'}, {'id': '11', 'name': 'announcements'}, {'id': '12', 'name': 'other-main'}],
+                    'staff': [{'id': '20', 'name': 'staff-board'}, {'id': '21', 'name': 'archive'}, {'id': '22', 'name': 'other-staff'}],
+                }
+        self.service.directory = FakeDirectory()
+
+        client = TestClient(TestServer(EventsWeb(self.service, proxy_token='p' * 32).app))
+        await client.start_server()
+        try:
+            staff_h = {'X-SGL-Proxy-Token': 'p' * 32, 'X-SGL-User': 'staff', 'X-SGL-CSRF': 'c', 'X-SGL-Origin': 'https://staff.sglifers.com', 'Origin': 'https://staff.sglifers.com', 'X-CSRF-Token': 'c', 'X-SGL-Scopes': 'event_staff'}
+            lead_h = {**staff_h, 'X-SGL-User': 'lead', 'X-SGL-Scopes': 'event_lead'}
+
+            self.assertEqual((await client.get('/api/settings', headers=staff_h)).status, 403)
+            got = await client.get('/api/settings', headers=lead_h)
+            self.assertEqual(got.status, 200)
+            self.assertEqual((await got.json())['channels']['main_board'], 10)
+
+            bad = await client.post('/api/settings', json={
+                'channels': {'main_board': '20', 'staff_board': '20', 'announcements': '11', 'archive': '21'},
+                'join_url': 'https://discord.gg/new', 'warning_seconds': 3600, 'cutoff_seconds': 60,
+            }, headers=lead_h)
+            self.assertEqual(bad.status, 400)
+
+            ok = await client.post('/api/settings', json={
+                'channels': {'main_board': '12', 'staff_board': '22', 'announcements': '11', 'archive': '21'},
+                'join_url': 'https://discord.gg/updated', 'warning_seconds': 7200, 'cutoff_seconds': 300,
+            }, headers=lead_h)
+            self.assertEqual(ok.status, 200)
+            saved = json.loads(cfg_path.read_text(encoding='utf-8'))
+            self.assertEqual(saved['channels']['main_board'], 12)
+            self.assertEqual(saved['channels']['staff_board'], 22)
+            self.assertEqual(saved['join_url'], 'https://discord.gg/updated')
+            self.assertEqual(saved['main_guild'], 1)
+            self.assertEqual(self.service.config.warning_seconds, 7200)
+        finally:
+            await client.close()
