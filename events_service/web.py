@@ -33,6 +33,7 @@ class EventsWeb:
             web.get('/admin/', self.index),
             web.get('/api/session', self.identity),
             web.get('/api/directory/voice-channels', self.voice_channels),
+            web.get('/api/directory/emojis', self.emojis),
             web.get('/api/directory/members', self.members),
             web.post('/api/uploads', self.upload),
             web.get('/api/events', self.events), web.post('/api/events', self.create),
@@ -153,6 +154,12 @@ class EventsWeb:
         if directory is None:
             raise web.HTTPServiceUnavailable(text='Discord directory is not connected')
         return web.json_response(await directory.voice_channels())
+
+    async def emojis(self, request):
+        directory = getattr(self.service, 'directory', None)
+        if directory is None:
+            return web.json_response([])
+        return web.json_response(await directory.emojis())
 
     async def members(self, request):
         directory = getattr(self.service, 'directory', None)

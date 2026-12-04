@@ -64,6 +64,10 @@ class IntegrationAPI:
                 users=data['users']
                 if not isinstance(users,list) or len(users)>100: raise ValueError('Invalid users list')
                 result=await self.members(guild,[str(u) for u in users])
+            elif method=='emojis':
+                if guild is None or getattr(guild, 'unavailable', False) or not self.bot.is_ready():
+                    raise web.HTTPServiceUnavailable(text='Guild unavailable')
+                result=[{'id':str(e.id),'name':e.name,'animated':bool(e.animated),'tag':f'<{"a" if e.animated else ""}:{e.name}:{e.id}>','url':str(e.url)} for e in getattr(guild,'emojis',()) if getattr(e,'available',True)]
             elif method=='voice_channels':
                 if guild is None or getattr(guild, 'unavailable', False) or not self.bot.is_ready():
                     raise web.HTTPServiceUnavailable(text='Guild unavailable')

@@ -7,6 +7,7 @@ class DiscordDirectory:
     def __init__(self, client, config):
         self.client,self.config=client,config
         self._member_cache={}
+        self._emoji_cache=None
     async def authority(self, user, surface):
         alias='main' if surface=='main' else 'staff'
         fact=await self.client.call('membership',guild=alias,user=str(user))
@@ -17,6 +18,21 @@ class DiscordDirectory:
         return {'member'}
     async def voice_channels(self):
         return await self.client.call('voice_channels',guild='main')
+    async def emojis(self):
+        now=time.time()
+        if self._emoji_cache and now-self._emoji_cache[0]<=300:
+            return self._emoji_cache[1]
+        seen={}
+        for alias in ('main','staff'):
+            try:
+                items=await self.client.call('emojis',guild=alias)
+                for item in items:
+                    seen.setdefault(item['id'], {**item, 'guild': alias})
+            except Exception:
+                pass
+        result=sorted(seen.values(), key=lambda x: (x['guild'], x['name'].lower()))
+        self._emoji_cache=(now, result)
+        return result
     async def members(self, users):
         now=time.time()
         clean=[str(u) for u in dict.fromkeys(users) if str(u).isdigit()][:100]

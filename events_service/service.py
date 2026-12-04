@@ -4,7 +4,7 @@ import copy
 import json
 import time
 from dataclasses import dataclass
-from events_service.models import (EventError, Conflict, Forbidden, uid, configuration,
+from events_service.models import (CUSTOM_EMOJI_RE, EventError, Conflict, Forbidden, uid, configuration,
                                         is_recurring, local_instant, occurrence, effective, ready, next_start)
 from events_service.repository import EventRepository
 
@@ -36,6 +36,19 @@ class EventService:
         if not allowed:
             raise Forbidden(f'{level} eligibility required')
 
+    async def _validate_custom_emojis(self, lists):
+        custom = [item['emoji'] for item in lists or () if isinstance(item, dict) and item.get('emoji') and CUSTOM_EMOJI_RE.match(str(item['emoji']).strip())]
+        if not custom:
+            return
+        directory = getattr(self, 'directory', None)
+        if directory is None or not hasattr(directory, 'emojis'):
+            return
+        allowed_ids = {str(e['id']) for e in await directory.emojis()}
+        for tag in custom:
+            eid = tag.rsplit(':', 1)[1][:-1]
+            if eid not in allowed_ids:
+                raise EventError('Custom emojis must belong to a connected SGL server')
+
     def _validate_schedule(self, cfg, now):
         start = local_instant(cfg['local_start'], cfg['zone'], cfg.get('fold'))
         if start <= now:
@@ -64,6 +77,7 @@ class EventService:
             if cached is not None:
                 return cached
         cfg = configuration(raw, self.config, copy_ids=True)
+        await self._validate_custom_emojis(cfg['lists'])
         staged = bool(cfg.pop('staged', False))
         now = self.clock()
         start = None if staged else self._validate_schedule(cfg, now)
@@ -118,6 +132,10 @@ class EventService:
             await self.refresh_staff_eligibility(await self.repo.get(event_id))
         now = self.clock()
         fingerprint = json.dumps([actor.user, actor.surface, event_id, action, payload, revision], sort_keys=True)
+        if not own and action in ('edit', 'schedule'):
+            changes = payload.get('changes') if isinstance(payload.get('changes'), dict) else payload
+            if 'lists' in changes:
+                await self._validate_custom_emojis(changes['lists'])
         async with self.repo.db.transaction() as db:
             cached = self._cached(db, key, fingerprint)
             if cached is not None:
@@ -483,6 +501,8 @@ class EventService:
 
     async def templates(self, actor, action='list', data=None, template_id=None, revision=None):
         await self.authorize(actor, 'event_staff' if action == 'list' else 'event_lead')
+        if action in ('create', 'update'):
+            await self._validate_custom_emojis(data['config'].get('lists'))
         async with self.repo.db.transaction() as db:
             if action == 'list':
                 return [dict(r) | {'data': json.loads(r['data'])} for r in db.execute('SELECT * FROM events_templates')]

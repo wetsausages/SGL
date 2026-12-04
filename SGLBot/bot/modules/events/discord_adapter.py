@@ -374,7 +374,10 @@ class EventPicker(OwnedView):
                     detail.add_field(name=item['name'], value=(', '.join('<@' + u + '>' for u in users) or 'No signups')[:1000], inline=False)
                     if len(detail.fields) >= 25 or len(detail) > 4800:
                         break
-                await interaction.response.edit_message(content='Choose a signup list.', embed=detail, view=ListPicker(adapter, surface, user, event))
+                try:
+                    await interaction.response.edit_message(content='Choose a signup list.', embed=detail, view=ListPicker(adapter, surface, user, event))
+                except discord.HTTPException:
+                    await interaction.response.edit_message(content='Choose a signup list.', embed=detail, view=ListPicker(adapter, surface, user, event, include_emoji=False))
             select.callback = chosen
             self.add_item(select)
         for direction, label in ((-1, 'Previous'), (1, 'Next')):
@@ -387,8 +390,17 @@ class EventPicker(OwnedView):
                 self.add_item(button)
 
 
+def _partial_emoji(raw):
+    if not raw:
+        return None
+    try:
+        return discord.PartialEmoji.from_str(raw)
+    except Exception:
+        return None
+
+
 class ListPicker(OwnedView):
-    def __init__(self, adapter, surface, user, event):
+    def __init__(self, adapter, surface, user, event, *, include_emoji=True):
         super().__init__(user)
         audience = 'public' if surface == 'main' else 'staff'
         lists = [x for x in event['current']['config']['lists'] if x['audience'] == audience]
@@ -403,7 +415,7 @@ class ListPicker(OwnedView):
         self.add_item(manage)
         if not lists:
             return
-        select = discord.ui.Select(placeholder='Choose your duty / interest', options=[discord.SelectOption(label=x['name'], value=x['id']) for x in lists])
+        select = discord.ui.Select(placeholder='Choose your duty / interest', options=[discord.SelectOption(label=x['name'], value=x['id'], emoji=_partial_emoji(x.get('emoji')) if include_emoji else None) for x in lists])
         async def chosen(interaction):
             await interaction.response.edit_message(content='Choose commitment and action. Switching lists replaces your current selection when multiple choices are disabled.', view=CommitmentView(adapter, surface, user, event, select.values[0], audience))
         select.callback = chosen

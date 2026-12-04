@@ -581,3 +581,35 @@ class EventsTests(unittest.IsolatedAsyncioTestCase):
         second = await directory.members(['111', '222'])
         self.assertEqual(second['222']['avatar'], 'https://cdn.example/222.png')
         self.assertEqual(len(calls), 1)
+
+    async def test_list_button_emoji_validation(self):
+        for valid in ('🎮', '⚔️', '1️⃣', '🇺🇸', '🧑‍🚀', '<:sgl:123456789012345678>', '<a:hype:123456789012345678>'):
+            ev = await self.create(native_list=None, lists=[{'id': 'l1', 'name': 'Host', 'audience': 'staff', 'emoji': valid}])
+            self.assertEqual(ev['current']['config']['lists'][0]['emoji'], valid)
+        blank = await self.create(native_list=None, lists=[{'id': 'l1', 'name': 'Host', 'audience': 'staff', 'emoji': '   '}])
+        self.assertNotIn('emoji', blank['current']['config']['lists'][0])
+        for invalid in ('host', '12', '🎮🔥', '<:bad:notdigits>', 'hello world'):
+            with self.assertRaises(EventError):
+                await self.create(native_list=None, lists=[{'id': 'l1', 'name': 'Host', 'audience': 'staff', 'emoji': invalid}])
+
+    async def test_directory_custom_emoji_restriction(self):
+        from events_service.directory import DiscordDirectory
+        calls = []
+        class FakeClient:
+            async def call(self, method, **kwargs):
+                calls.append((method, kwargs))
+                if kwargs['guild'] == 'main':
+                    return [{'id': '111111111111111111', 'name': 'sgl', 'animated': False, 'tag': '<:sgl:111111111111111111>', 'url': 'https://cdn.example/sgl.png'}]
+                return [{'id': '222222222222222222', 'name': 'staff', 'animated': False, 'tag': '<:staff:222222222222222222>', 'url': 'https://cdn.example/staff.png'}]
+        directory = DiscordDirectory(FakeClient(), EventsConfig(main_guild=1, staff_guild=2))
+        self.service.directory = directory
+        first = await directory.emojis()
+        self.assertEqual([e['id'] for e in first], ['111111111111111111', '222222222222222222'])
+        self.assertEqual(len(calls), 2)
+        await directory.emojis()
+        self.assertEqual(len(calls), 2)
+
+        ok_ev = await self.create(native_list=None, lists=[{'id': 'l1', 'name': 'Host', 'audience': 'staff', 'emoji': '<:staff:222222222222222222>'}])
+        self.assertEqual(ok_ev['current']['config']['lists'][0]['emoji'], '<:staff:222222222222222222>')
+        with self.assertRaises(EventError):
+            await self.create(native_list=None, lists=[{'id': 'l1', 'name': 'Host', 'audience': 'staff', 'emoji': '<:outsider:999999999999999999>'}])

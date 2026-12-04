@@ -2,11 +2,49 @@ from __future__ import annotations
 
 import calendar
 import copy
+import re
+import unicodedata
 import uuid
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 RECURRENCE_OPTIONS = ('none', 'weekly', 'biweekly', 'monthly', 'bimonthly')
+CUSTOM_EMOJI_RE = re.compile(r'^<a?:[A-Za-z0-9_]{2,32}:[0-9]{15,22}>$')
+
+
+def validate_button_emoji(value: str | None) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise EventError('List emoji must be a string')
+    text = value.strip()
+    if not text:
+        return None
+    if CUSTOM_EMOJI_RE.match(text):
+        return text
+    if any(ch.isspace() for ch in text) or len(text) > 32:
+        raise EventError('Emoji must be a single Unicode emoji or Discord custom emoji (<:name:id>)')
+    if '\u20e3' in text:
+        base = text.replace('\ufe0f', '').replace('\u20e3', '')
+        if len(base) == 1 and base in '0123456789#*':
+            return text
+        raise EventError('Emoji must be a single Unicode emoji or Discord custom emoji (<:name:id>)')
+    # Split ZWJ sequences; each segment must be a single emoji base (plus optional variation/skin-tone modifiers).
+    segments = text.split('\u200d')
+    if any(not seg for seg in segments):
+        raise EventError('Emoji must be a single Unicode emoji or Discord custom emoji (<:name:id>)')
+    for seg in segments:
+        bases = []
+        for ch in seg:
+            cp = ord(ch)
+            if ch in ('\ufe0e', '\ufe0f') or 0x1F3FB <= cp <= 0x1F3FF:
+                continue
+            bases.append(ch)
+        is_flag = len(bases) == 2 and all(0x1F1E6 <= ord(c) <= 0x1F1FF for c in bases)
+        is_single_emoji = len(bases) == 1 and (unicodedata.category(bases[0]) == 'So' or ord(bases[0]) >= 0x1F000)
+        if not (is_flag or is_single_emoji):
+            raise EventError('Emoji must be a single Unicode emoji or Discord custom emoji (<:name:id>)')
+    return text
 
 
 class EventError(ValueError):
@@ -84,7 +122,7 @@ def configuration(raw: dict, defaults, *, copy_ids=False):
     data.setdefault('lists', [{'id': uid(), 'name': 'Interested', 'audience': 'public'}])
     remap = {}
     for item in data['lists']:
-        if set(item) - {'id', 'name', 'audience', 'minimum', 'occurrence_only'}:
+        if set(item) - {'id', 'name', 'audience', 'minimum', 'occurrence_only', 'emoji'}:
             raise EventError('Unknown list fields')
         old = item.get('id', uid())
         item['id'] = uid() if copy_ids else old
@@ -94,6 +132,11 @@ def configuration(raw: dict, defaults, *, copy_ids=False):
         minimum = item.get('minimum', 0)
         if not isinstance(minimum, int) or minimum < 0 or (minimum and item['audience'] != 'staff'):
             raise EventError('Only staff lists can have nonnegative minimums')
+        emoji = validate_button_emoji(item.get('emoji'))
+        if emoji is None:
+            item.pop('emoji', None)
+        else:
+            item['emoji'] = emoji
     ids = [x['id'] for x in data['lists']]
     if len(ids) != len(set(ids)) or len(ids) > 25:
         raise EventError('List identities must be unique; maximum 25 lists')
