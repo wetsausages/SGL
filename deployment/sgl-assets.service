@@ -1,0 +1,12 @@
+[Unit]
+Description=SGL Assets Service
+After=network-online.target
+
+[Service]
+WorkingDirectory=/opt/sgl
+ExecStart=/opt/sgl/.venv/bin/python -m assets_service
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
