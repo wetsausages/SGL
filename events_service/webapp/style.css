@@ -69,7 +69,14 @@ aside {
 .brand small { display: block; font-size: 0.8rem; font-weight: 400; color: var(--muted); margin-top: 3px; }
 .mark { background: linear-gradient(135deg, #3b82f6, #2563eb); color: #ffffff; border-radius: 8px; padding: 11px 9px; font-weight: 800; letter-spacing: 0.03em; }
 
-nav { display: grid; gap: 6px; margin-top: 38px; }
+nav { display: grid; gap: 5px; margin-top: 0; }
+.nav-group { display: grid; gap: 8px; margin-top: 26px; }
+.nav-group + .nav-group { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line-soft); }
+.nav-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 700; padding: 0 6px; }
+.service-switcher { display: grid; gap: 4px; background: var(--bg); border: 1px solid var(--line-soft); border-radius: 9px; padding: 4px; }
+.service-switcher a { padding: 8px 10px; border-radius: 6px; color: var(--muted); font-size: 0.9rem; font-weight: 600; text-decoration: none; transition: background-color 0.14s ease, color 0.14s ease; }
+.service-switcher a:hover { background: var(--surface-2); color: var(--text); text-decoration: none; }
+.service-switcher a.active { background: var(--accent); color: #ffffff; }
 nav a { padding: 11px 12px; color: var(--muted); border-radius: 8px; font-weight: 500; transition: background-color 0.14s ease, color 0.14s ease; }
 nav a:hover { background: var(--surface-2); color: var(--text); text-decoration: none; }
 nav a.active { background: var(--accent-soft); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.28); }

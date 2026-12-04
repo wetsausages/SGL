@@ -65,6 +65,9 @@ class AssetsWeb:
             web.post('/api/assets', self.upload_asset),
             web.post('/api/assets/{id}/update', self.update_asset),
             web.post('/api/assets/{id}/delete', self.delete_asset),
+            web.get('/api/admin/health', self.admin_health),
+            web.post('/api/admin/cleanup', self.admin_cleanup),
+            web.get('/api/admin/audit', self.admin_audit),
         ])
 
     def _serialize(self, row: dict) -> dict:
@@ -201,6 +204,7 @@ class AssetsWeb:
             'created_at': self.clock(),
         }
         self.db.insert_asset(row)
+        self.db.log_audit(row['created_at'], request['user'], 'upload', asset_id, json.dumps({'title': title, 'category': category, 'size': len(file_bytes)}))
         return web.json_response(self._serialize(row), status=201)
 
     def _can_manage(self, request, row: dict) -> bool:
@@ -222,6 +226,7 @@ class AssetsWeb:
             raise ValueError('Unsupported asset category')
         tags = clean_tags(','.join(body['tags']) if isinstance(body.get('tags'), list) else body.get('tags', ''))
         self.db.update_asset(asset_id, title, category, json.dumps(tags))
+        self.db.log_audit(self.clock(), request['user'], 'update', asset_id, json.dumps({'title': title, 'category': category, 'tags': tags}))
         return web.json_response(self._serialize(self.db.get_asset(asset_id)))
 
     async def delete_asset(self, request):
@@ -235,7 +240,69 @@ class AssetsWeb:
         if path.is_file():
             path.unlink()
         self.db.delete_asset(asset_id)
+        self.db.log_audit(self.clock(), request['user'], 'delete', asset_id, json.dumps({'title': row['title'], 'filename': row['filename']}))
         return web.json_response({'deleted': True, 'id': asset_id})
+
+    @staticmethod
+    def _require_admin(request):
+        if 'admin' not in request['scopes']:
+            raise web.HTTPForbidden(text='Administrator access required')
+
+    def _scan_storage(self):
+        rows = self.db.list_assets()
+        known_files = {r['filename'] for r in rows}
+        disk_files = {}
+        if self.storage_dir.is_dir():
+            for p in self.storage_dir.iterdir():
+                if p.is_file():
+                    disk_files[p.name] = p.stat().st_size
+        by_category = {c: {'count': 0, 'bytes': 0} for c in CATEGORIES}
+        missing = []
+        for r in rows:
+            cat = by_category.setdefault(r['category'], {'count': 0, 'bytes': 0})
+            cat['count'] += 1
+            cat['bytes'] += r['size']
+            if r['filename'] not in disk_files:
+                missing.append({'id': r['id'], 'filename': r['filename'], 'title': r['title']})
+        untracked = [{'filename': name, 'size': size} for name, size in sorted(disk_files.items()) if name not in known_files]
+        return {
+            'total_assets': len(rows),
+            'total_bytes': sum(r['size'] for r in rows),
+            'disk_bytes': sum(disk_files.values()),
+            'max_bytes': self.config.max_bytes,
+            'by_category': by_category,
+            'missing_files': missing,
+            'untracked_files': untracked,
+        }
+
+    async def admin_health(self, request):
+        self._require_admin(request)
+        return web.json_response(self._scan_storage())
+
+    async def admin_cleanup(self, request):
+        self._require_admin(request)
+        scan = self._scan_storage()
+        for item in scan['missing_files']:
+            self.db.delete_asset(item['id'])
+        for item in scan['untracked_files']:
+            p = self.storage_dir / item['filename']
+            if p.is_file():
+                p.unlink()
+        removed_rows = len(scan['missing_files'])
+        removed_files = len(scan['untracked_files'])
+        if removed_rows or removed_files:
+            self.db.log_audit(self.clock(), request['user'], 'cleanup', 'storage', json.dumps({'removed_rows': removed_rows, 'removed_files': removed_files}))
+        return web.json_response({'removed_rows': removed_rows, 'removed_files': removed_files, 'health': self._scan_storage()})
+
+    async def admin_audit(self, request):
+        self._require_admin(request)
+        rows = self.db.list_audit(limit=100)
+        for r in rows:
+            try:
+                r['detail'] = json.loads(r['detail'])
+            except Exception:
+                pass
+        return web.json_response(rows)
 
     async def start(self):
         if len(self.proxy_token) < 32:

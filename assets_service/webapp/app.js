@@ -1,6 +1,7 @@
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, x => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
-const fmtSize = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+const fmtDate = n => n ? new Date(n * 1000).toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }) : '—';
+const fmtSize = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n === 0 ? '0 KB' : Math.max(1, Math.round(n / 1024)) + ' KB';
 const catLabels = { banner: 'Banner', logo: 'Logo', game_art: 'Game Art', other: 'Other' };
 
 let session = null, csrf = '', assets = [], memberMap = {};
@@ -167,7 +168,7 @@ async function loadAssets() {
   renderList();
 }
 
-function renderShell() {
+function renderLibraryShell() {
   $('#content').innerHTML = `
     <header>
       <div>
@@ -200,10 +201,80 @@ function renderShell() {
   $('#category').onchange = renderList;
 }
 
+async function renderAdmin() {
+  if (!session.roles?.includes('admin')) throw new Error('Administrator access required.');
+  const [health, audit] = await Promise.all([api('admin/health'), api('admin/audit')]);
+  await resolveMembers([session.user, ...audit.map(r => r.actor)]);
+  $('#identity').innerHTML = `${memberChip(session.user)} · ${esc(roleLabel())}`;
+  const orphans = health.missing_files.length + health.untracked_files.length;
+  $('#content').innerHTML = `
+    <header>
+      <div>
+        <div class="eyebrow">Assets Administration</div>
+        <h1>Storage & Audit</h1>
+        <small>Disk health, orphan cleanup, and asset activity · restricted to admins</small>
+      </div>
+      <div class="actions">
+        <button type="button" id="admin-refresh">Refresh</button>
+      </div>
+    </header>
+    <div class="stats">
+      <div class="stat"><small>Total assets</small><strong>${health.total_assets}</strong></div>
+      <div class="stat"><small>Tracked size</small><strong>${fmtSize(health.total_bytes)}</strong></div>
+      <div class="stat"><small>Disk usage</small><strong>${fmtSize(health.disk_bytes)}</strong></div>
+      <div class="stat"><small>Max upload size</small><strong>${fmtSize(health.max_bytes)}</strong></div>
+    </div>
+    <section class="panel">
+      <div class="toolbar" style="justify-content:space-between">
+        <h2>Storage health</h2>
+        <button type="button" class="${orphans ? 'danger' : ''}" id="cleanup-btn" ${orphans ? '' : 'disabled'}>Clean up orphans (${orphans})</button>
+      </div>
+      <div class="form-grid" style="margin-bottom:16px">
+        <div><small>Missing files (DB row without file)</small><p>${health.missing_files.length ? health.missing_files.map(x => esc(x.filename)).join(', ') : 'None'}</p></div>
+        <div><small>Untracked files (file without DB row)</small><p>${health.untracked_files.length ? health.untracked_files.map(x => `${esc(x.filename)} (${fmtSize(x.size)})`).join(', ') : 'None'}</p></div>
+      </div>
+      <div class="tags">${Object.entries(health.by_category).map(([k, v]) => `<span class="tag">${esc(catLabels[k] || k)}: ${v.count} (${fmtSize(v.bytes)})</span>`).join('')}</div>
+    </section>
+    <section class="panel">
+      <h2>Audit log</h2>
+      ${audit.length ? `<div class="table-wrap"><table><thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Asset</th><th>Details</th></tr></thead><tbody>${audit.map(r => `<tr><td>${esc(fmtDate(r.at))}</td><td>${memberChip(r.actor)}</td><td><span class="badge">${esc(r.action)}</span></td><td><small>${esc(r.asset_id)}</small></td><td><small>${esc(typeof r.detail === 'string' ? r.detail : JSON.stringify(r.detail))}</small></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No asset activity recorded yet.</div>'}
+    </section>
+  `;
+  $('#admin-refresh').onclick = renderAdmin;
+  $('#cleanup-btn').onclick = async () => {
+    const ok = await openModal('Clean up storage orphans?', `Remove ${health.missing_files.length} broken database record(s) and ${health.untracked_files.length} untracked file(s) from disk?`, '');
+    if (!ok) return;
+    try {
+      const res = await api('admin/cleanup', {});
+      note(`Cleaned up ${res.removed_rows} DB record(s) and ${res.removed_files} file(s).`);
+      await renderAdmin();
+    } catch (err) {
+      note(err.message, true);
+    }
+  };
+}
+
+async function route() {
+  const page = location.hash.slice(1) || 'library';
+  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('active', a.hash === '#' + page));
+  note('');
+  try {
+    if (page === 'admin') {
+      await renderAdmin();
+    } else {
+      renderLibraryShell();
+      await loadAssets();
+    }
+  } catch (err) {
+    note(err.message, true);
+  }
+}
+
 $('#logout').onclick = async () => {
   await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': csrf } });
   location.reload();
 };
+window.addEventListener('hashchange', route);
 
 try {
   const [sess, ident] = await Promise.all([
@@ -212,8 +283,8 @@ try {
   ]);
   session = sess;
   csrf = ident.csrf;
-  renderShell();
-  await loadAssets();
+  if ($('#assets-admin-link')) $('#assets-admin-link').hidden = !session.roles?.includes('admin');
+  await route();
 } catch (err) {
   note(err.message, true);
 }

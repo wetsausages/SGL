@@ -16,6 +16,15 @@ CREATE TABLE IF NOT EXISTS assets (
     created_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_assets_created ON assets(created_at DESC);
+CREATE TABLE IF NOT EXISTS assets_audit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at REAL NOT NULL,
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    asset_id TEXT NOT NULL,
+    detail TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_assets_audit_at ON assets_audit(at DESC, id DESC);
 """
 
 
@@ -58,3 +67,14 @@ class AssetsDatabase:
     def delete_asset(self, asset_id: str):
         self.conn.execute('DELETE FROM assets WHERE id=?', (asset_id,))
         self.conn.commit()
+
+    def log_audit(self, at: float, actor: str, action: str, asset_id: str, detail: str):
+        self.conn.execute(
+            'INSERT INTO assets_audit(at, actor, action, asset_id, detail) VALUES (?,?,?,?,?)',
+            (at, actor, action, asset_id, detail),
+        )
+        self.conn.commit()
+
+    def list_audit(self, limit: int = 100):
+        rows = self.conn.execute('SELECT * FROM assets_audit ORDER BY id DESC LIMIT ?', (limit,)).fetchall()
+        return [dict(r) for r in rows]

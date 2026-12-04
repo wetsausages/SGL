@@ -88,3 +88,31 @@ class AssetsTests(unittest.IsolatedAsyncioTestCase):
         deleted = await self.client.post(f"/api/assets/{asset['id']}/delete", json={}, headers=self._headers('staff-1', 'event_staff'))
         self.assertEqual(deleted.status, 200)
         self.assertEqual((await self.client.get(f"/files/{asset['filename']}")).status, 404)
+
+    async def test_admin_health_cleanup_and_audit(self):
+        # Non-admins (including event_lead) are forbidden from admin endpoints
+        self.assertEqual((await self.client.get('/api/admin/health', headers=self._headers('lead-1', 'event_lead'))).status, 403)
+        self.assertEqual((await self.client.get('/api/admin/audit', headers=self._headers('lead-1', 'event_lead'))).status, 403)
+
+        # Upload an asset, then delete its backing file on disk and add an untracked file
+        form = FormData()
+        form.add_field('file', b'\x89PNG\r\n\x1a\nfake-png', filename='a.png', content_type='image/png')
+        form.add_field('title', 'Orphan Test')
+        created = await (await self.client.post('/api/assets', data=form, headers=self._headers('staff-1', 'event_staff'))).json()
+        (Path(self.config.storage_dir) / created['filename']).unlink()
+        (Path(self.config.storage_dir) / 'stray.png').write_bytes(b'1234')
+
+        admin_h = self._headers('admin-1', 'admin')
+        health = await (await self.client.get('/api/admin/health', headers=admin_h)).json()
+        self.assertEqual(health['total_assets'], 1)
+        self.assertEqual(len(health['missing_files']), 1)
+        self.assertEqual([x['filename'] for x in health['untracked_files']], ['stray.png'])
+
+        cleaned = await (await self.client.post('/api/admin/cleanup', json={}, headers=admin_h)).json()
+        self.assertEqual(cleaned['removed_rows'], 1)
+        self.assertEqual(cleaned['removed_files'], 1)
+        self.assertEqual(cleaned['health']['total_assets'], 0)
+        self.assertFalse((Path(self.config.storage_dir) / 'stray.png').exists())
+
+        audit = await (await self.client.get('/api/admin/audit', headers=admin_h)).json()
+        self.assertEqual([r['action'] for r in audit], ['cleanup', 'upload'])

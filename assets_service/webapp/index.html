@@ -13,10 +13,20 @@
         <span class="mark">SGL</span>
         <span>Asset Library<small>Splitgate Lifers</small></span>
       </a>
-      <nav aria-label="Primary">
-        <a href="/assets/dashboard" class="active">Library</a>
-        <a href="/events/">Events Console</a>
-      </nav>
+      <div class="nav-group">
+        <span class="nav-label">Services</span>
+        <div class="service-switcher">
+          <a href="/events/">Events</a>
+          <a href="/assets/dashboard" class="active">Assets</a>
+        </div>
+      </div>
+      <div class="nav-group">
+        <span class="nav-label">Pages</span>
+        <nav aria-label="Primary">
+          <a href="#library" class="active">Library</a>
+          <a href="#admin" id="assets-admin-link" hidden>Assets Admin</a>
+        </nav>
+      </div>
       <div class="aside-bottom">
         <span id="identity">Staff console</span>
         <button id="logout" class="subtle">Sign out</button>

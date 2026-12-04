@@ -67,7 +67,14 @@ aside {
 .brand small { display: block; font-size: 0.8rem; font-weight: 400; color: var(--muted); margin-top: 3px; }
 .mark { background: linear-gradient(135deg, #3b82f6, #2563eb); color: #fff; border-radius: 8px; padding: 11px 9px; font-weight: 800; letter-spacing: 0.03em; }
 
-nav { display: grid; gap: 6px; margin-top: 38px; }
+nav { display: grid; gap: 5px; margin-top: 0; }
+.nav-group { display: grid; gap: 8px; margin-top: 26px; }
+.nav-group + .nav-group { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line-soft); }
+.nav-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 700; padding: 0 6px; }
+.service-switcher { display: grid; gap: 4px; background: var(--bg); border: 1px solid var(--line-soft); border-radius: 9px; padding: 4px; }
+.service-switcher a { padding: 8px 10px; border-radius: 6px; color: var(--muted); font-size: 0.9rem; font-weight: 600; text-decoration: none; transition: background-color 0.14s ease, color 0.14s ease; }
+.service-switcher a:hover { background: var(--surface-2); color: var(--text); text-decoration: none; }
+.service-switcher a.active { background: var(--accent); color: #ffffff; }
 nav a { padding: 11px 12px; color: var(--muted); border-radius: 8px; font-weight: 500; }
 nav a:hover { background: var(--surface-2); color: var(--text); text-decoration: none; }
 nav a.active { background: var(--accent-soft); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.28); }
@@ -84,6 +91,14 @@ h2 { font-size: 1.15rem; margin: 0 0 12px; color: #f1f5f9; }
 small { font-size: 0.85rem; }
 
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 24px; margin-bottom: 20px; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 24px; }
+.stat { background: var(--surface); border: 1px solid var(--line); padding: 20px; border-radius: 10px; }
+.stat strong { display: block; font-size: 1.75rem; margin-top: 8px; color: #fff; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; text-align: left; }
+th { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 600; padding: 12px; border-bottom: 1px solid var(--line); }
+td { padding: 14px 12px; border-bottom: 1px solid var(--line-soft); font-size: 0.92rem; }
+tr:last-child td { border-bottom: 0; }
 .toolbar, .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .toolbar { margin-bottom: 18px; }
 .toolbar input { flex: 1; min-width: 180px; }
