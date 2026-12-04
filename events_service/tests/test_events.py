@@ -668,3 +668,16 @@ class EventsTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.service.config.warning_seconds, 7200)
         finally:
             await client.close()
+
+    async def test_directory_authority_scopes_staff_and_main(self):
+        from events_service.directory import DiscordDirectory
+
+        class FakeClient:
+            async def call(self, method, **kwargs):
+                if kwargs['guild'] == 'main':
+                    return {'status': 'member', 'guild_id': '1', 'role_ids': ['999']}
+                return {'status': 'member', 'guild_id': '2', 'role_ids': ['101']}
+
+        directory = DiscordDirectory(FakeClient(), EventsConfig(main_guild=1, staff_guild=2), staff_roles={'event_staff': 101, 'event_lead': 102})
+        self.assertEqual(await directory.authority('u1', 'main'), {'member'})
+        self.assertEqual(await directory.authority('u1', 'staff'), {'member', 'event_staff'})

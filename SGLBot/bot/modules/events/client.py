@@ -46,7 +46,7 @@ class RemoteEvents:
         self.repo = RemoteRepository(client)
         self.clock = time.time
 
-    async def authorize(self, actor, level='staff'):
+    async def authorize(self, actor, level='event_staff'):
         return await self.client.call('authorize', user=actor.user, surface=actor.surface, level=level)
 
     async def command(self, actor, event_id, action, payload, revision, key):

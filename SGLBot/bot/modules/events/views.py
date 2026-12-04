@@ -177,7 +177,7 @@ class ListPicker(OwnedView):
             manage = discord.ui.Button(label='Manage event', style=discord.ButtonStyle.secondary)
             async def manage_event(interaction):
                 try:
-                    await adapter.service.authorize(Actor(user, surface))
+                    await adapter.service.authorize(Actor(user, surface), 'event_lead')
                     await interaction.response.edit_message(content='Event controls (permissions are checked again on confirmation).', view=ManagementView(adapter, surface, user, event))
                 except EventError as error:
                     await interaction.response.send_message(str(error), ephemeral=True)

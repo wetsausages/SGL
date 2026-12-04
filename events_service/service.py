@@ -428,10 +428,7 @@ class EventService:
         users = set().union(*(set(value) for key, value in effective(event).items() if key in ids))
         for user in users:
             roles = await self.authority(user, 'staff')
-            if getattr(self, 'directory', None) is not None:
-                if 'member' not in roles:
-                    await self.lose_eligibility(user, 'staff')
-            elif 'event_staff' not in roles and 'event_lead' not in roles:
+            if 'event_staff' not in roles and 'event_lead' not in roles:
                 await self.lose_eligibility(user, 'staff')
 
     async def tick(self):
