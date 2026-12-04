@@ -19,6 +19,13 @@
       "path": "/events/",
       "upstream": "http://127.0.0.1:8081",
       "token_env": "EVENTS_PROXY_TOKEN"
+    },
+    "assets": {
+      "path": "/assets/",
+      "upstream": "http://127.0.0.1:8085",
+      "token_env": "ASSETS_PROXY_TOKEN",
+      "required_scopes": ["event_staff", "event_lead", "admin"],
+      "public_prefixes": ["/files/"]
     }
   }
 }

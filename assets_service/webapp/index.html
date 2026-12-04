@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>SGL · Asset Library</title>
+  <link rel="stylesheet" href="/assets/static/style.css">
+</head>
+<body>
+  <div class="shell">
+    <aside>
+      <a class="brand" href="/assets/dashboard">
+        <span class="mark">SGL</span>
+        <span>Asset Library<small>Splitgate Lifers</small></span>
+      </a>
+      <nav aria-label="Primary">
+        <a href="/assets/dashboard" class="active">Library</a>
+        <a href="/events/">Events Console</a>
+      </nav>
+      <div class="aside-bottom">
+        <span id="identity">Staff console</span>
+        <button id="logout" class="subtle">Sign out</button>
+      </div>
+    </aside>
+    <main>
+      <div id="notice" role="status" aria-live="polite"></div>
+      <div id="content">
+        <section class="panel">
+          <h1>Asset Library</h1>
+          <p>Loading…</p>
+        </section>
+      </div>
+    </main>
+  </div>
+  <dialog id="modal">
+    <form method="dialog">
+      <h2 id="modal-title">Asset</h2>
+      <p id="modal-text" class="muted"></p>
+      <div id="modal-body"></div>
+      <div class="actions">
+        <button value="cancel">Cancel</button>
+        <button value="confirm" class="primary">Confirm</button>
+      </div>
+    </form>
+  </dialog>
+  <script type="module" src="/assets/static/app.js"></script>
+</body>
+</html>

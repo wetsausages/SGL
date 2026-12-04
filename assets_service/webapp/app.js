@@ -1,0 +1,219 @@
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, x => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
+const fmtSize = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+const catLabels = { banner: 'Banner', logo: 'Logo', game_art: 'Game Art', other: 'Other' };
+
+let session = null, csrf = '', assets = [], memberMap = {};
+
+const note = (text, error = false) => {
+  $('#notice').textContent = text;
+  $('#notice').className = error ? 'error' : '';
+};
+
+async function api(path, body) {
+  const headers = {};
+  let payload = body;
+  if (body !== undefined && !(body instanceof FormData)) {
+    headers['Content-Type'] = 'application/json';
+    payload = JSON.stringify(body);
+  }
+  if (body !== undefined) headers['X-CSRF-Token'] = csrf;
+  const res = await fetch('/assets/api/' + path, {
+    method: body === undefined ? 'GET' : 'POST',
+    credentials: 'same-origin',
+    headers,
+    body: payload,
+  });
+  let data;
+  try { data = await res.json(); } catch { data = { error: res.status === 401 ? 'Session expired.' : 'Request failed.' }; }
+  if (!res.ok) throw new Error(data.error || 'Request failed');
+  return data;
+}
+
+function canManage(asset) {
+  return session?.roles?.some(r => r === 'admin' || r === 'event_lead') || asset.uploaded_by === String(session?.user);
+}
+
+function roleLabel() {
+  if (session?.roles?.includes('admin')) return 'Admin';
+  if (session?.roles?.includes('event_lead')) return 'Event Lead';
+  return 'Event Staff';
+}
+
+function memberChip(uid) {
+  const m = memberMap[String(uid)];
+  const av = m?.avatar ? `<img src="${esc(m.avatar)}" alt="" style="width:18px;height:18px;border-radius:50%;vertical-align:middle;margin-right:4px">` : '';
+  return `${av}${esc(m?.name || uid)}`;
+}
+
+async function resolveMembers(ids) {
+  const missing = [...new Set(ids.map(String))].filter(x => /^\d+$/.test(x) && !memberMap[x]);
+  if (!missing.length) return;
+  const batch = await fetch('/events/api/directory/members?ids=' + encodeURIComponent(missing.slice(0, 100).join(',')), { credentials: 'same-origin' })
+    .then(r => r.ok ? r.json() : {})
+    .catch(() => ({}));
+  Object.assign(memberMap, batch);
+}
+
+async function openModal(title, text, bodyHtml) {
+  const dialog = $('#modal');
+  $('#modal-title').textContent = title;
+  $('#modal-text').textContent = text;
+  $('#modal-body').innerHTML = bodyHtml;
+  dialog.showModal();
+  return new Promise(resolve => {
+    dialog.addEventListener('close', () => {
+      const form = dialog.querySelector('form');
+      const result = dialog.returnValue === 'confirm' ? new FormData(form) : null;
+      $('#modal-body').innerHTML = '';
+      resolve(result);
+    }, { once: true });
+  });
+}
+
+function renderList() {
+  const q = ($('#search')?.value || '').trim().toLowerCase();
+  const cat = $('#category')?.value || 'all';
+  const filtered = assets.filter(a => (cat === 'all' || a.category === cat) && (!q || a.title.toLowerCase().includes(q) || a.tags.some(t => t.includes(q))));
+  const grid = $('#asset-grid');
+  if (!grid) return;
+  if (!filtered.length) {
+    grid.innerHTML = '<div class="empty">No assets match this view.</div>';
+    return;
+  }
+  grid.innerHTML = filtered.map(a => `
+    <article class="asset-card">
+      <div class="asset-thumb"><img src="${esc(a.url)}" alt="${esc(a.title)}" loading="lazy"></div>
+      <div class="asset-body">
+        <div class="asset-head">
+          <strong>${esc(a.title)}</strong>
+          <span class="badge">${esc(catLabels[a.category] || a.category)}</span>
+        </div>
+        <small>${fmtSize(a.size)} · ${esc(a.mime.replace('image/', '').toUpperCase())}</small>
+        <small>By ${memberChip(a.uploaded_by)}</small>
+        ${a.tags.length ? `<div class="tags">${a.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
+      </div>
+      <div class="asset-actions">
+        <button type="button" data-copy="${esc(a.public_url)}">Copy URL</button>
+        <a class="btn" href="${esc(a.url)}?download=1">Download</a>
+        ${canManage(a) ? `<button type="button" data-edit="${esc(a.id)}">Edit</button><button type="button" class="danger" data-delete="${esc(a.id)}">Delete</button>` : ''}
+      </div>
+    </article>
+  `).join('');
+
+  grid.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copy); note('Copied public asset URL.'); }
+    catch { prompt('Copy asset URL:', b.dataset.copy); }
+  });
+  grid.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => editAsset(assets.find(x => x.id === b.dataset.edit)));
+  grid.querySelectorAll('[data-delete]').forEach(b => b.onclick = () => deleteAsset(assets.find(x => x.id === b.dataset.delete)));
+}
+
+async function uploadAsset() {
+  const form = await openModal('Upload asset', 'PNG, JPG, WebP, or GIF (max 8 MB).', `
+    <div class="form-grid">
+      <label class="wide">Image file<input type="file" name="file" accept="image/png,image/jpeg,image/webp,image/gif" required></label>
+      <label>Title<input type="text" name="title" maxlength="100" placeholder="e.g. Friday Night Banner"></label>
+      <label>Category<select name="category"><option value="banner">Banner</option><option value="logo">Logo</option><option value="game_art">Game Art</option><option value="other">Other</option></select></label>
+      <label class="wide">Tags (comma separated)<input type="text" name="tags" placeholder="splitgate, tournament, promo"></label>
+    </div>
+  `);
+  if (!form) return;
+  try {
+    await api('assets', form);
+    note('Asset uploaded.');
+    await loadAssets();
+  } catch (err) {
+    note(err.message, true);
+  }
+}
+
+async function editAsset(a) {
+  if (!a) return;
+  const form = await openModal('Edit asset', a.filename, `
+    <div class="form-grid">
+      <label>Title<input type="text" name="title" value="${esc(a.title)}" maxlength="100" required></label>
+      <label>Category<select name="category">${Object.entries(catLabels).map(([k, v]) => `<option value="${k}" ${a.category === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label class="wide">Tags (comma separated)<input type="text" name="tags" value="${esc(a.tags.join(', '))}"></label>
+    </div>
+  `);
+  if (!form) return;
+  try {
+    await api(`assets/${a.id}/update`, { title: form.get('title'), category: form.get('category'), tags: form.get('tags') });
+    note('Asset updated.');
+    await loadAssets();
+  } catch (err) {
+    note(err.message, true);
+  }
+}
+
+async function deleteAsset(a) {
+  if (!a) return;
+  const ok = await openModal('Delete asset?', `Delete "${a.title}"? Events currently referencing its URL will lose their image.`, '');
+  if (!ok) return;
+  try {
+    await api(`assets/${a.id}/delete`, {});
+    note('Asset deleted.');
+    await loadAssets();
+  } catch (err) {
+    note(err.message, true);
+  }
+}
+
+async function loadAssets() {
+  assets = await api('assets');
+  await resolveMembers([session.user, ...assets.map(a => a.uploaded_by)]);
+  $('#identity').innerHTML = `${memberChip(session.user)} · ${esc(roleLabel())}`;
+  renderList();
+}
+
+function renderShell() {
+  $('#content').innerHTML = `
+    <header>
+      <div>
+        <div class="eyebrow">SGL / Staff workspace</div>
+        <h1>Asset Library</h1>
+        <small>Shared logos, event banners, and community art.</small>
+      </div>
+      <div class="actions">
+        <button class="primary" id="upload-btn">Upload asset</button>
+      </div>
+    </header>
+    <section class="panel">
+      <div class="toolbar">
+        <input id="search" placeholder="Search titles or tags…" aria-label="Search assets">
+        <select id="category" aria-label="Filter by category">
+          <option value="all">All categories</option>
+          <option value="banner">Banners</option>
+          <option value="logo">Logos</option>
+          <option value="game_art">Game Art</option>
+          <option value="other">Other</option>
+        </select>
+        <button type="button" id="refresh-btn">Refresh</button>
+      </div>
+      <div id="asset-grid" class="asset-grid"></div>
+    </section>
+  `;
+  $('#upload-btn').onclick = uploadAsset;
+  $('#refresh-btn').onclick = loadAssets;
+  $('#search').oninput = renderList;
+  $('#category').onchange = renderList;
+}
+
+$('#logout').onclick = async () => {
+  await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': csrf } });
+  location.reload();
+};
+
+try {
+  const [sess, ident] = await Promise.all([
+    api('session'),
+    fetch('/_identity/session', { credentials: 'same-origin' }).then(r => r.json()),
+  ]);
+  session = sess;
+  csrf = ident.csrf;
+  renderShell();
+  await loadAssets();
+} catch (err) {
+  note(err.message, true);
+}

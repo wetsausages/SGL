@@ -1,0 +1,8 @@
+{
+  "origin": "https://staff.sglifers.com",
+  "host": "127.0.0.1",
+  "port": 8085,
+  "database": "assets_service/data/assets.sqlite3",
+  "storage_dir": "assets_service/data/files",
+  "max_bytes": 8388608
+}

@@ -55,7 +55,8 @@ class IdentityServer:
             if request.method in ('GET','HEAD') and any(request.path+'/'==app['path'] for app in self.config.apps.values()):
                 target=request.path+'/'+(('?'+request.query_string) if request.query_string else '')
                 raise web.HTTPFound(target)
-            if not request['session']:
+            is_public=self._is_public(request)
+            if not request['session'] and not is_public:
                 if request.method not in ('GET','HEAD') or '/api/' in request.path or request.path.startswith('/_identity/'):
                     return web.json_response({'error':'Sign in required','login':'/auth/login'},status=401,headers={'Cache-Control':'no-store'})
                 raise web.HTTPFound('/auth/login?'+urlencode({'return_to':str(request.rel_url)}))
@@ -154,16 +155,27 @@ class IdentityServer:
         scopes=sorted(await self.resolve_roles(s['user']))
         return web.json_response({'user':s['user'],'csrf':s['csrf'],'expires':s['expires'],'scopes':scopes})
 
+    def _match_app(self, req_path):
+        matches=[(name,app) for name,app in self.config.apps.items() if req_path.startswith(app['path'])]
+        if not matches: return None,None,None
+        name,app=max(matches,key=lambda item:len(item[1]['path']))
+        return name,app,'/'+req_path[len(app['path']):]
+
+    def _is_public(self, request):
+        if request.method not in ('GET','HEAD'): return False
+        _,app,subpath=self._match_app(request.path)
+        if not app: return False
+        return any(subpath.startswith(prefix) for prefix in app.get('public_prefixes',()))
+
     async def proxy(self, request):
         if request.path.startswith(('/auth/','/_identity/')): raise web.HTTPNotFound()
         for app in self.config.apps.values():
             if request.path+'/'==app['path']:
                 raise web.HTTPFound(app['path'])
-        matches=[(name,app) for name,app in self.config.apps.items() if request.path.startswith(app['path'])]
-        if not matches: raise web.HTTPNotFound()
-        name,app=max(matches,key=lambda item:len(item[1]['path']))
-        path='/'+request.path[len(app['path']):]
-        if path.startswith('/assets/') and not app.get('required_scopes'):
+        name,app,path=self._match_app(request.path)
+        if not app: raise web.HTTPNotFound()
+        is_public=self._is_public(request)
+        if is_public or (path.startswith('/assets/') and not app.get('required_scopes')):
             scopes=[]
         else:
             scopes=sorted(await self.resolve_roles(request['session']['user']))
@@ -175,13 +187,15 @@ class IdentityServer:
         # Allowlist, never forward user credentials, cookies or asserted identity.
         allowed={'accept','accept-language','content-type','x-csrf-token','idempotency-key','if-none-match'}
         headers={k:v for k,v in request.headers.items() if k.lower() in allowed}
-        headers.update({'X-SGL-Proxy-Token':self.tokens[name],'X-SGL-User':request['session']['user'],'X-SGL-CSRF':request['session']['csrf'],'X-SGL-Origin':self.config.origin,'X-SGL-Scopes':','.join(scopes),'Origin':self.config.origin})
+        headers.update({'X-SGL-Proxy-Token':self.tokens[name],'X-SGL-Origin':self.config.origin,'X-SGL-Scopes':','.join(scopes),'Origin':self.config.origin})
+        if request.get('session'):
+            headers.update({'X-SGL-User':request['session']['user'],'X-SGL-CSRF':request['session']['csrf']})
         try:
             async with self.http.request(request.method,url,headers=headers,data=await request.read(),allow_redirects=False) as upstream:
                 chunks=[]; size=0
                 async for chunk in upstream.content.iter_chunked(65536):
                     size+=len(chunk)
-                    if size>8*1024*1024: raise web.HTTPBadGateway(text='Upstream response too large')
+                    if size>16*1024*1024: raise web.HTTPBadGateway(text='Upstream response too large')
                     chunks.append(chunk)
                 data=b''.join(chunks)
                 response_headers={k:v for k,v in upstream.headers.items() if k.lower() in ('content-type','content-encoding','etag','last-modified','content-disposition')}

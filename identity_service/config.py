@@ -46,6 +46,9 @@ class IdentityConfig:
             req_scopes = app.get('required_scopes')
             if req_scopes is not None and (not isinstance(req_scopes, list) or any(not isinstance(s, str) or not s.strip() or ',' in s for s in req_scopes)):
                 raise ValueError('App required_scopes must be a list of non-empty scope names')
+            pub_prefixes = app.get('public_prefixes')
+            if pub_prefixes is not None and (not isinstance(pub_prefixes, list) or any(not isinstance(p, str) or not p.startswith('/') or '..' in p for p in pub_prefixes)):
+                raise ValueError('App public_prefixes must be a list of /-prefixed paths')
             if not path.startswith('/') or not path.endswith('/') or path.startswith(('/auth/', '/_identity/')) or '..' in path or '%' in path or path in paths:
                 raise ValueError('App paths must be unique normalized slash-terminated prefixes')
             if upstream.scheme not in ('http','https') or not upstream.hostname or upstream.username or upstream.query or upstream.fragment or upstream.path not in ('','/'):

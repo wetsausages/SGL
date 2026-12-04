@@ -176,3 +176,32 @@ class IdentityTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(store.get(first,1011,60))
             self.assertIsNotNone(store.get(second,1011,60))
         finally: store.close()
+
+    async def test_public_prefixes_allows_unauthenticated_files(self):
+        async def upstream(request):
+            return web.Response(text=f"{request.path}|{request.headers.get('X-SGL-User', '')}")
+        app=web.Application()
+        app.router.add_route('*','/{tail:.*}',upstream)
+        up_server=TestServer(app)
+        await up_server.start_server()
+        cfg=IdentityConfig(
+            origin=self.config.origin,
+            database=str(Path(self.temp.name)/'pub.db'),
+            apps={'assets':{'path':'/assets/','upstream':f'http://127.0.0.1:{up_server.port}','token_env':'ASSETS_PROXY_TOKEN','required_scopes':['event_staff'],'public_prefixes':['/files/']}},
+        )
+        import os
+        os.environ['ASSETS_PROXY_TOKEN']='a'*32
+        async def _roles(u): return {'event_staff'}
+        srv=IdentityServer(cfg,resolve_roles=_roles)
+        cli=TestClient(TestServer(srv.app))
+        await cli.start_server()
+        try:
+            host={'Host':urlsplit(cfg.origin).netloc}
+            pub=await cli.get('/assets/files/abc.png',headers=host)
+            self.assertEqual(pub.status,200)
+            self.assertEqual(await pub.text(),'/files/abc.png|')
+            priv=await cli.get('/assets/api/assets',headers=host)
+            self.assertEqual(priv.status,401)
+        finally:
+            await cli.close()
+            await up_server.close()
