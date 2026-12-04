@@ -4,10 +4,11 @@ import asyncio
 from dataclasses import replace
 import json
 from datetime import datetime, timezone
+import aiohttp
 import discord
 from events_service.models import EventError, Forbidden, effective
 from events_service.contracts import Actor
-from bot.modules.events.embeds import build_board_embed, build_event_embed, visible_events
+from bot.modules.events.embeds import build_board_embed, build_event_embed, resolve_image_url, visible_events
 from bot.modules.events.views import BoardView
 
 
@@ -61,6 +62,20 @@ class DiscordEvents:
 
     def embed(self, occ):
         return build_event_embed(occ, self.config.origin)
+
+    async def fetch_cover_bytes(self, occ):
+        url = resolve_image_url(self.config.origin, occ['config'].get('image'))
+        if not url:
+            return None
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=5)) as session:
+                async with session.get(url) as resp:
+                    if resp.status != 200 or not resp.headers.get('Content-Type', '').startswith('image/'):
+                        return None
+                    data = await resp.read()
+                    return data if 0 < len(data) <= 8 * 1024 * 1024 else None
+        except Exception:
+            return None
 
     async def message(self, key, channel, embed, *, content=None, view=None):
         known = await self.resource(key)
@@ -192,7 +207,9 @@ class DiscordEvents:
                 channel = guild.get_channel(int(occ['config'].get('voice_channel', 0)))
                 if not isinstance(channel, discord.VoiceChannel):
                     raise EventError('Configure a main-server voice channel for native events')
-                native = await guild.create_scheduled_event(name=occ['config']['name'], start_time=datetime.fromtimestamp(occ['start'], timezone.utc), end_time=datetime.fromtimestamp(occ['end'], timezone.utc), channel=channel, entity_type=discord.EntityType.voice, privacy_level=discord.PrivacyLevel.guild_only, description=f"Sign up using the SGL bot: {self.config.join_url}\n{marker}")
+                cover = await self.fetch_cover_bytes(occ)
+                kwargs = {'image': cover} if cover else {}
+                native = await guild.create_scheduled_event(name=occ['config']['name'], start_time=datetime.fromtimestamp(occ['start'], timezone.utc), end_time=datetime.fromtimestamp(occ['end'], timezone.utc), channel=channel, entity_type=discord.EntityType.voice, privacy_level=discord.PrivacyLevel.guild_only, description=f"Sign up using the SGL bot: {self.config.join_url}\n{marker}", **kwargs)
             await self.remember(occ['id'] + ':native', native.id, event=event['id'], occurrence=occ['id'])
         elif kind in ('starting', 'cancelled', 'shortage', 'reminder'):
             if now > payload.get('queued_at', work['due']) + self.config.freshness or now >= occ['end']:
