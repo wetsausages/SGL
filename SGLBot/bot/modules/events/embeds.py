@@ -58,7 +58,7 @@ def build_event_embed(occ, origin: str = '', *, join_url: str = '') -> discord.E
     title = f"{cfg['name']} (CANCELLED)" if occ.get('state') == 'cancelled' else cfg['name']
     embed = discord.Embed(title=title, description=cfg.get('description', '')[:3000], url=join_url or None)
     if occ.get('start') and occ.get('end'):
-        embed.add_field(name='When', value=f"<t:{int(occ['start'])}:f>", inline=True)
+        embed.add_field(name='When', value=f"<t:{int(occ['start'])}:f>", inline=False)
     rec = cfg.get('recurrence', 'none')
     mins = max(1, round(cfg.get('duration', 3600) / 60))
     sched = f"{mins} min ({rec})" if rec != 'none' else f"{mins} min"
