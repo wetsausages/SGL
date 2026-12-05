@@ -57,13 +57,15 @@ def build_event_embed(occ, origin: str = '', *, join_url: str = '') -> discord.E
     cfg = occ['config']
     title = f"{cfg['name']} (CANCELLED)" if occ.get('state') == 'cancelled' else cfg['name']
     embed = discord.Embed(title=title, description=cfg.get('description', '')[:3000], url=join_url or None)
+    meta = []
     if occ.get('start') and occ.get('end'):
-        embed.add_field(name='When', value=f"<t:{int(occ['start'])}:f>", inline=False)
+        meta.append(f"**When:** <t:{int(occ['start'])}:f>")
     rec = cfg.get('recurrence', 'none')
     mins = max(1, round(cfg.get('duration', 3600) / 60))
     sched = f"{mins} min ({rec})" if rec != 'none' else f"{mins} min"
-    embed.add_field(name='Schedule', value=sched, inline=True)
-    embed.add_field(name='Voice', value=f"<#{cfg['voice_channel']}>" if cfg.get('voice_channel') else '—', inline=True)
+    meta.append(f"**Schedule:** {sched}")
+    meta.append(f"**Voice:** <#{cfg['voice_channel']}>" if cfg.get('voice_channel') else '**Voice:** —')
+    embed.add_field(name='\u200b', value=' · '.join(meta), inline=False)
     if occ.get('reason'):
         embed.add_field(name='Details', value=occ['reason'][:1000], inline=False)
     image_url = resolve_image_url(origin, cfg.get('image'))
