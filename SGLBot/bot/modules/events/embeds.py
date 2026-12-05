@@ -12,6 +12,18 @@ RECURRENCE_LABELS = {
     'bimonthly': 'Bimonthly',
 }
 
+STATUS_LABELS = {
+    'waiting': 'Scheduled',
+    'running': 'Running',
+    'cancelled': 'Cancelled',
+    'completed': 'Completed',
+    'elapsed_unobserved': 'Missed',
+}
+
+
+def status_label(state: str) -> str:
+    return STATUS_LABELS.get(state, state.replace('_', ' ').title())
+
 
 def resolve_image_url(origin: str, image: str | None) -> str | None:
     if not image:
@@ -50,7 +62,7 @@ def build_event_embed(occ, origin: str = '') -> discord.Embed:
     mins = max(1, round(cfg.get('duration', 3600) / 60))
     embed.add_field(name='Schedule', value=f"{mins} min · {rec}", inline=True)
     embed.add_field(name='Voice', value=f"<#{cfg['voice_channel']}>" if cfg.get('voice_channel') else '—', inline=True)
-    embed.add_field(name='Status', value=occ['state'].replace('_', ' ').title(), inline=True)
+    embed.add_field(name='Status', value=status_label(occ['state']), inline=True)
     if occ.get('reason'):
         embed.add_field(name='Details', value=occ['reason'][:1000], inline=False)
     image_url = resolve_image_url(origin, cfg.get('image'))
@@ -72,7 +84,7 @@ def build_detail_embed(event, surface: str, origin: str = '') -> discord.Embed:
             embed.set_field_at(
                 next(i for i, f in enumerate(embed.fields) if f.name == 'Status'),
                 name='Status',
-                value=f"{occ['state'].replace('_', ' ').title()} · {' · '.join(flags)}",
+                value=f"{status_label(occ['state'])} · {' · '.join(flags)}",
                 inline=True,
             )
     roster = occ['roster'] or effective(event)

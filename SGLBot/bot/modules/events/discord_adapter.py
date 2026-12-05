@@ -211,18 +211,7 @@ class DiscordEvents:
             if ann_channel.is_news() and not message.flags.crossposted:
                 await message.publish()
         elif kind in ('main_thread', 'staff_thread'):
-            if now >= occ['end']:
-                return
-            resource = await self.resource(occ['id'] + ':' + kind)
-            if resource:
-                try:
-                    await self.bot.fetch_channel(int(resource['remote_id']))
-                    return
-                except discord.NotFound:
-                    pass
-            board = await self.channel(kind.replace('_thread', '_board'))
-            thread = await board.create_thread(name=occ['config']['name'][:100], type=discord.ChannelType.public_thread)
-            await self.remember(occ['id'] + ':' + kind, thread.id)
+            return
         elif kind == 'native':
             if now >= occ['start'] or await self.resource(occ['id'] + ':native'):
                 return
@@ -247,10 +236,7 @@ class DiscordEvents:
             for surface in ('staff', 'main'):
                 if surface == 'main' and (kind == 'shortage' or not event['published']):
                     continue
-                thread = await self.resource(occ['id'] + ':' + surface + '_thread')
-                if not thread:
-                    raise EventError('Notification thread is not ready')
-                channel = await self.bot.fetch_channel(int(thread['remote_id']))
+                channel = await self.channel(surface + '_board')
                 if surface == 'main':
                     role = await self.resource(event['id'] + ':role')
                     if not role:
@@ -279,14 +265,6 @@ class DiscordEvents:
             if pending:
                 raise EventError('Waiting for notification attempts before cleanup')
             await self.sync_native({**event, 'current': occ})
-            for surface in ('main', 'staff'):
-                resource = await self.resource(occ['id'] + ':' + surface + '_thread')
-                if resource:
-                    try:
-                        thread = await self.bot.fetch_channel(int(resource['remote_id']))
-                        await thread.edit(archived=True)
-                    except discord.NotFound:
-                        pass
             if not event['series_active'] and event['current']['archived']:
                 resource = await self.resource(event['id'] + ':role')
                 if resource:

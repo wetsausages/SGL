@@ -93,7 +93,6 @@ class EventService:
                      'native': {}}
             self.repo.save(db, event, actor, 'create', now)
             if not staged:
-                self.repo.enqueue(db, event, 'staff_thread', now, unique=f"{occ['id']}:staff_thread")
                 self._publish(db, event, now)
                 self._advance(db, event, now)
                 event['observed_at'] = now
@@ -329,7 +328,6 @@ class EventService:
         occ['end'] = start + updated['duration']
         occ['state'] = 'waiting'
         event['config'] = copy.deepcopy(updated)
-        self.repo.enqueue(db, event, 'staff_thread', now, unique=f"{occ['id']}:staff_thread")
 
     def _publish(self, db, event, now, force=False):
         occ = event['current']
@@ -338,7 +336,7 @@ class EventService:
         if not event['published'] and not (force or ready(event)):
             return
         event['published'] = True
-        for kind in ('announcement', 'main_thread', 'native'):
+        for kind in ('announcement', 'native'):
             self.repo.enqueue(db, event, kind, now, unique=f"{occ['id']}:{kind}")
 
     def _start(self, db, event, now):
@@ -367,7 +365,6 @@ class EventService:
         if is_recurring(event['config']) and event['series_active']:
             start = next_start(event)
             event['current'] = occurrence(event['config'], occ['ordinal'] + 1, start)
-            self.repo.enqueue(db, event, 'staff_thread', now, unique=f"{event['current']['id']}:staff_thread")
             if start + event['config']['duration'] > now:
                 self._publish(db, event, now)
         else:

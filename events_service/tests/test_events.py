@@ -523,7 +523,7 @@ class EventsTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(scheduled['current']['start'])
         self.assertEqual(scheduled['current']['end'] - scheduled['current']['start'], 7200)
         kinds = [r['kind'] for r in await self.db.fetch_all('SELECT kind FROM events_work ORDER BY rowid')]
-        self.assertEqual(kinds, ['staff_thread', 'refresh'])
+        self.assertEqual(kinds, ['refresh'])
 
         signed = await self.service.command(
             self.staff,
