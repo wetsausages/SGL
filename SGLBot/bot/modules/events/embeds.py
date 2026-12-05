@@ -55,16 +55,15 @@ def visible_events(events, surface: str):
 
 def build_event_embed(occ, origin: str = '', *, join_url: str = '') -> discord.Embed:
     cfg = occ['config']
-    embed = discord.Embed(title=cfg['name'], description=cfg.get('description', '')[:3000], url=join_url or None)
+    title = f"{cfg['name']} (CANCELLED)" if occ.get('state') == 'cancelled' else cfg['name']
+    embed = discord.Embed(title=title, description=cfg.get('description', '')[:3000], url=join_url or None)
     if occ.get('start') and occ.get('end'):
-        embed.add_field(name='When', value=f"<t:{int(occ['start'])}:F>\n(<t:{int(occ['start'])}:R>)", inline=True)
-    rec = RECURRENCE_LABELS.get(cfg.get('recurrence', 'none'), 'One-off')
+        embed.add_field(name='When', value=f"<t:{int(occ['start'])}:f>", inline=True)
+    rec = cfg.get('recurrence', 'none')
     mins = max(1, round(cfg.get('duration', 3600) / 60))
-    embed.add_field(name='Schedule', value=f"{mins} min · {rec}", inline=True)
-    embed.add_field(name='\u200b', value='\u200b', inline=True)
-    embed.add_field(name='Status', value=status_label(occ['state']), inline=True)
+    sched = f"{mins} min ({rec})" if rec != 'none' else f"{mins} min"
+    embed.add_field(name='Schedule', value=sched, inline=True)
     embed.add_field(name='Voice', value=f"<#{cfg['voice_channel']}>" if cfg.get('voice_channel') else '—', inline=True)
-    embed.add_field(name='\u200b', value='\u200b', inline=True)
     if occ.get('reason'):
         embed.add_field(name='Details', value=occ['reason'][:1000], inline=False)
     image_url = resolve_image_url(origin, cfg.get('image'))
@@ -83,12 +82,7 @@ def build_detail_embed(event, surface: str, origin: str = '') -> discord.Embed:
         if occ['state'] == 'waiting' and not ready(event):
             flags.append('⚠️ Needs Staff')
         if flags:
-            embed.set_field_at(
-                next(i for i, f in enumerate(embed.fields) if f.name == 'Status'),
-                name='Status',
-                value=f"{status_label(occ['state'])} · {' · '.join(flags)}",
-                inline=True,
-            )
+            embed.add_field(name='Staff Notice', value=' · '.join(flags), inline=False)
     roster = occ['roster'] or effective(event)
     audience = 'public' if surface == 'main' else 'staff'
     for item in occ['config']['lists']:
