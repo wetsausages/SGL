@@ -65,7 +65,7 @@ def build_event_embed(occ, origin: str = '', *, join_url: str = '') -> discord.E
     sched = f"{mins} min ({rec})" if rec != 'none' else f"{mins} min"
     meta.append(f"**Schedule:** {sched}")
     meta.append(f"**Voice:** <#{cfg['voice_channel']}>" if cfg.get('voice_channel') else '**Voice:** —')
-    embed.add_field(name='\u200b', value=' · '.join(meta), inline=False)
+    embed.add_field(name='Information', value='\n'.join(meta), inline=False)
     if occ.get('reason'):
         embed.add_field(name='Details', value=occ['reason'][:1000], inline=False)
     image_url = resolve_image_url(origin, cfg.get('image'))
