@@ -248,8 +248,8 @@ class EventService:
         choices = {x['id'] for x in occ['config']['lists'] if x['audience'] == audience}
         conflicts = [m for m in event['members'] if m['active'] and m['user'] == user and m['list'] in choices and m['list'] != selected and m['scope'] in ('series', occ['id']) and [user, m['list'], occ['id']] not in event['skips']]
         if conflicts and not occ['config'].get('multiple_' + audience):
-            if not payload.get('confirm_switch'):
-                raise Conflict('Confirm switching your existing commitments')
+            if payload.get('preserve_existing'):
+                raise Conflict('Existing selection preserved')
             for m in conflicts:
                 if m['scope'] == 'series' and not persistent:
                     event['skips'].append([user, m['list'], occ['id']])
@@ -485,7 +485,7 @@ class EventService:
                 event['native'][token] = {'present': True, 'list': mapping}
                 if mapping:
                     try:
-                        self._signup(event, str(user), 'join', {'list': mapping, 'audience': 'public'})
+                        self._signup(event, str(user), 'join', {'list': mapping, 'audience': 'public', 'preserve_existing': True})
                     except Conflict:
                         event['native'][token]['list'] = None  # Do not remove an unrelated choice later.
             else:

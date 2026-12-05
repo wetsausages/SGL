@@ -77,16 +77,7 @@ class EventCardView(discord.ui.View):
                         detail = build_detail_embed(updated, surface, adapter.config.origin)
                         await interaction.response.edit_message(embed=detail, view=EventCardView(adapter, surface, updated, include_emoji=include_emoji))
                     except EventError as error:
-                        if str(error) == 'Confirm switching your existing commitments':
-                            names = [x['name'] for x in cur_occ['config']['lists'] if x['audience'] == audience and user in cur_roster.get(x['id'], []) and x['id'] != item['id']]
-                            switch_payload = {**payload, 'confirm_switch': True}
-                            await interaction.response.send_message(
-                                'Replace your choices: ' + ', '.join(names) + (' for this occurrence only.' if not persistent else ' for this and future occurrences.'),
-                                view=ActionConfirmation(adapter, surface, user, latest, action, switch_payload),
-                                ephemeral=True,
-                            )
-                        else:
-                            await interaction.response.send_message(str(error), ephemeral=True)
+                        await interaction.response.send_message(str(error), ephemeral=True)
 
                 button.callback = clicked
                 self.add_item(button)
@@ -141,13 +132,7 @@ class CommitmentView(OwnedView):
                     )
                     await interaction.followup.send('Your signup has been updated.', ephemeral=True)
                 except EventError as error:
-                    if str(error) == 'Confirm switching your existing commitments':
-                        roster = effective(event)
-                        names = [x['name'] for x in event['current']['config']['lists'] if x['audience'] == audience and user in roster.get(x['id'], []) and x['id'] != list_id]
-                        payload = {'list': list_id, 'audience': audience, 'persistent': persistent, 'occurrence': event['current']['id'], 'confirm_switch': True}
-                        await interaction.followup.send('Replace your choices: ' + ', '.join(names) + (' for this occurrence only.' if not persistent else ' for this and future occurrences.'), view=ActionConfirmation(adapter, surface, user, event, action, payload), ephemeral=True)
-                    else:
-                        await interaction.followup.send(str(error), ephemeral=True)
+                    await interaction.followup.send(str(error), ephemeral=True)
 
             button.callback = run
             self.add_item(button)

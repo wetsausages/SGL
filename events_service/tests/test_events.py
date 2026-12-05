@@ -681,3 +681,19 @@ class EventsTests(unittest.IsolatedAsyncioTestCase):
         directory = DiscordDirectory(FakeClient(), EventsConfig(main_guild=1, staff_guild=2), staff_roles={'event_staff': 101, 'event_lead': 102})
         self.assertEqual(await directory.authority('u1', 'main'), {'member'})
         self.assertEqual(await directory.authority('u1', 'staff'), {'member', 'event_staff'})
+
+    async def test_single_selection_switches_without_confirmation(self):
+        ev = await self.create(
+            native_list=None,
+            multiple_staff=False,
+            lists=[
+                {'id': 'a', 'name': 'Host', 'audience': 'staff'},
+                {'id': 'b', 'name': 'Co-Host', 'audience': 'staff'},
+            ],
+        )
+        a_id, b_id = [x['id'] for x in ev['current']['config']['lists']]
+        first = await self.command(ev, 'join', {'list': a_id, 'audience': 'staff'}, self.staff)
+        switched = await self.command(first, 'join', {'list': b_id, 'audience': 'staff'}, self.staff)
+        roster = effective(switched)
+        self.assertEqual(roster[a_id], [])
+        self.assertEqual(roster[b_id], ['staff'])
