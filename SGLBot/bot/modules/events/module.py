@@ -15,7 +15,8 @@ from events_service.config import EventsConfig, resolve_config_path
 from bot.modules.events.client import RemoteEvents
 from events_service.transport import RPCClient, internal_token
 from bot.modules.events.discord_adapter import DiscordEvents
-from bot.modules.events.views import BoardView
+from bot.modules.events.embeds import is_visible
+from bot.modules.events.views import EventCardView
 
 
 
@@ -55,8 +56,10 @@ class EventsModule:
             if not self.initialized or self.task and not self.task.done():
                 return
             await adapter.validate_resources()
-            for surface in ('main', 'staff'):
-                context.bot.add_view(BoardView(adapter, surface))
+            for event in await repo.all():
+                for surface in ('main', 'staff'):
+                    if is_visible(event, surface):
+                        context.bot.add_view(EventCardView(adapter, surface, event))
             async def loop():
                 last_reconcile = 0
                 while True:

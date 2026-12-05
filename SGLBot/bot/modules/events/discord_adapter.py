@@ -8,8 +8,8 @@ import aiohttp
 import discord
 from events_service.models import EventError, Forbidden, effective
 from events_service.contracts import Actor
-from bot.modules.events.embeds import build_board_embed, build_event_embed, resolve_image_url, visible_events
-from bot.modules.events.views import BoardView
+from bot.modules.events.embeds import build_detail_embed, build_event_embed, is_visible, resolve_image_url, visible_events
+from bot.modules.events.views import EventCardView
 
 
 class DiscordEvents:
@@ -80,7 +80,7 @@ class DiscordEvents:
     async def message(self, key, channel, embed, *, content=None, view=None):
         known = await self.resource(key)
         embed.set_footer(text='SGL Events • ' + key)
-        if known:
+        if known and known.get('remote_id'):
             try:
                 message = await channel.fetch_message(int(known['remote_id']))
                 await message.edit(content=content, embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
@@ -97,6 +97,27 @@ class DiscordEvents:
         await self.remember(key, message.id, channel=channel.id)
         return message
 
+    async def delete_message_if_known(self, key, channel):
+        known = await self.resource(key)
+        if known and known.get('remote_id'):
+            try:
+                msg = await channel.fetch_message(int(known['remote_id']))
+                await msg.delete()
+            except discord.NotFound:
+                pass
+            await self.remember(key, '')
+
+    async def upsert_card(self, surface, event, channel):
+        key = f"card:{surface}:{event['id']}"
+        detail = build_detail_embed(event, surface, self.config.origin)
+        for include_emoji in (True, False):
+            view = EventCardView(self, surface, event, include_emoji=include_emoji)
+            try:
+                return await self.message(key, channel, detail, view=view)
+            except discord.HTTPException:
+                if not include_emoji:
+                    raise
+
     async def refresh(self):
         if hasattr(self.service, 'settings'):
             try:
@@ -111,10 +132,15 @@ class DiscordEvents:
             except Exception:
                 pass
         events = await self.repo.all()
-        for surface in ('main', 'staff'):
-            visible = visible_events(events, surface)
-            await self.message('board:' + surface, await self.channel(surface + '_board'), build_board_embed(visible, surface), view=BoardView(self, surface, visible))
+        boards = {surface: await self.channel(surface + '_board') for surface in ('main', 'staff')}
+        for surface, ch in boards.items():
+            await self.delete_message_if_known('board:' + surface, ch)
         for event in events:
+            for surface, ch in boards.items():
+                if is_visible(event, surface):
+                    await self.upsert_card(surface, event, ch)
+                else:
+                    await self.delete_message_if_known(f"card:{surface}:{event['id']}", ch)
             if event['current']['state'] == 'staged':
                 continue
             await self.sync_role(event)
