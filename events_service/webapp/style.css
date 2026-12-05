@@ -192,6 +192,7 @@ dialog .actions { justify-content: flex-end; margin-top: 24px; }
 
 .sticky-actions { position: sticky; bottom: 12px; background: rgba(19, 29, 49, 0.94); backdrop-filter: blur(8px); padding: 16px; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.4); }
 .list-head { display: flex; justify-content: space-between; align-items: center; }
+.icon-btn { padding: 6px 10px; line-height: 1; font-size: 1rem; }
 .signup { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--line-soft); }
 .expand-btn { padding: 4px 9px; min-width: 32px; background: var(--surface-2); border-color: var(--line); color: var(--muted); font-size: 0.9rem; }
 .expand-btn:hover { color: var(--text); }
