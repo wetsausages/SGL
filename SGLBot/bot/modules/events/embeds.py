@@ -53,9 +53,9 @@ def visible_events(events, surface: str):
     )
 
 
-def build_event_embed(occ, origin: str = '') -> discord.Embed:
+def build_event_embed(occ, origin: str = '', *, join_url: str = '') -> discord.Embed:
     cfg = occ['config']
-    embed = discord.Embed(title=cfg['name'], description=cfg.get('description', '')[:3000])
+    embed = discord.Embed(title=cfg['name'], description=cfg.get('description', '')[:3000], url=join_url or None)
     if occ.get('start') and occ.get('end'):
         embed.add_field(name='When', value=f"<t:{int(occ['start'])}:F>\n(<t:{int(occ['start'])}:R>)", inline=True)
     rec = RECURRENCE_LABELS.get(cfg.get('recurrence', 'none'), 'One-off')
@@ -63,6 +63,8 @@ def build_event_embed(occ, origin: str = '') -> discord.Embed:
     embed.add_field(name='Schedule', value=f"{mins} min · {rec}", inline=True)
     embed.add_field(name='Voice', value=f"<#{cfg['voice_channel']}>" if cfg.get('voice_channel') else '—', inline=True)
     embed.add_field(name='Status', value=status_label(occ['state']), inline=True)
+    if join_url:
+        embed.add_field(name='Server', value=f"[Join SGL]({join_url})", inline=True)
     if occ.get('reason'):
         embed.add_field(name='Details', value=occ['reason'][:1000], inline=False)
     image_url = resolve_image_url(origin, cfg.get('image'))

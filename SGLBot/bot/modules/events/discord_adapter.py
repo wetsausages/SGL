@@ -60,8 +60,8 @@ class DiscordEvents:
     async def remember(self, key, remote, **data):
         await self.repo.remember(key, remote, data)
 
-    def embed(self, occ):
-        return build_event_embed(occ, self.config.origin)
+    def embed(self, occ, *, join_url=''):
+        return build_event_embed(occ, self.config.origin, join_url=join_url)
 
     async def fetch_cover_bytes(self, occ):
         url = resolve_image_url(self.config.origin, occ['config'].get('image'))
@@ -148,7 +148,7 @@ class DiscordEvents:
             occ = event['current']
             known = await self.resource(occ['id'] + ':announcement')
             if known:
-                await self.message(occ['id'] + ':announcement', await self.channel('announcements'), self.embed(occ), content=self.config.join_url)
+                await self.message(occ['id'] + ':announcement', await self.channel('announcements'), self.embed(occ, join_url=self.config.join_url))
 
     async def sync_role(self, event):
         key = event['id'] + ':role'
@@ -207,7 +207,7 @@ class DiscordEvents:
             if now >= occ['end']:
                 return
             ann_channel = await self.channel('announcements')
-            message = await self.message(occ['id'] + ':announcement', ann_channel, self.embed(occ), content=self.config.join_url)
+            message = await self.message(occ['id'] + ':announcement', ann_channel, self.embed(occ, join_url=self.config.join_url))
             if ann_channel.is_news() and not message.flags.crossposted:
                 await message.publish()
         elif kind in ('main_thread', 'staff_thread'):
