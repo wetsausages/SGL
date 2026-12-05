@@ -53,6 +53,14 @@ def visible_events(events, surface: str):
     )
 
 
+def format_duration(seconds: int | float) -> str:
+    if seconds < 3600:
+        return f"{max(1, round(seconds / 60))} min"
+    hours = round(seconds / 3600, 1)
+    value = str(int(hours)) if hours.is_integer() else f"{hours:.1f}"
+    return f"{value} {'hr' if value == '1' else 'hrs'}"
+
+
 def build_event_embed(occ, origin: str = '', *, join_url: str = '') -> discord.Embed:
     cfg = occ['config']
     title = f"{cfg['name']} (CANCELLED)" if occ.get('state') == 'cancelled' else cfg['name']
@@ -60,10 +68,10 @@ def build_event_embed(occ, origin: str = '', *, join_url: str = '') -> discord.E
     meta = []
     if occ.get('start') and occ.get('end'):
         meta.append(f"**When:** <t:{int(occ['start'])}:f>")
+    meta.append(f"**Duration:** {format_duration(cfg.get('duration', 3600))}")
     rec = cfg.get('recurrence', 'none')
-    mins = max(1, round(cfg.get('duration', 3600) / 60))
-    sched = f"{mins} min ({rec})" if rec != 'none' else f"{mins} min"
-    meta.append(f"**Schedule:** {sched}")
+    if rec != 'none':
+        meta.append(f"**Repeats:** {RECURRENCE_LABELS.get(rec, rec.title())}")
     meta.append(f"**Voice:** <#{cfg['voice_channel']}>" if cfg.get('voice_channel') else '**Voice:** —')
     embed.add_field(name='Information', value='\n'.join(meta), inline=False)
     if occ.get('reason'):
