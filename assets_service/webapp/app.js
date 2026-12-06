@@ -72,10 +72,87 @@ async function openModal(title, text, bodyHtml) {
   });
 }
 
-function renderList() {
+function filteredAssets() {
   const q = ($('#search')?.value || '').trim().toLowerCase();
   const cat = $('#category')?.value || 'all';
-  const filtered = assets.filter(a => (cat === 'all' || a.category === cat) && (!q || a.title.toLowerCase().includes(q) || a.tags.some(t => t.includes(q))));
+  return assets.filter(a => (cat === 'all' || a.category === cat) && (!q || a.title.toLowerCase().includes(q) || a.tags.some(t => t.includes(q))));
+}
+
+async function copyAssetUrl(url) {
+  try { await navigator.clipboard.writeText(url); note('Copied public asset URL.'); }
+  catch { prompt('Copy asset URL:', url); }
+}
+
+let viewerId = null;
+
+function renderViewer() {
+  const dialog = $('#viewer');
+  const list = filteredAssets();
+  const idx = list.findIndex(a => a.id === viewerId);
+  if (idx === -1) {
+    if (dialog.open) dialog.close();
+    return;
+  }
+  const a = list[idx];
+  const multi = list.length > 1;
+  dialog.innerHTML = `
+    <div class="viewer-shell">
+      <div class="viewer-head">
+        <div class="viewer-title">
+          <strong>${esc(a.title)}</strong>
+          <span class="badge">${esc(catLabels[a.category] || a.category)}</span>
+          <small class="muted">${idx + 1} of ${list.length}</small>
+        </div>
+        <button type="button" id="viewer-close" aria-label="Close preview">×</button>
+      </div>
+      <div class="viewer-stage">
+        ${multi ? '<button type="button" class="viewer-nav prev" id="viewer-prev" aria-label="Previous asset">‹</button>' : ''}
+        <img src="${esc(a.url)}" alt="${esc(a.title)}">
+        ${multi ? '<button type="button" class="viewer-nav next" id="viewer-next" aria-label="Next asset">›</button>' : ''}
+      </div>
+      <div class="viewer-foot">
+        <div class="viewer-meta">
+          <small>${fmtSize(a.size)} · ${esc(a.mime.replace('image/', '').toUpperCase())} · By ${memberChip(a.uploaded_by)} · ${fmtDate(a.created_at)}</small>
+          ${a.tags.length ? `<div class="tags">${a.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
+        </div>
+        <div class="actions">
+          <button type="button" id="viewer-copy">Copy URL</button>
+          <a class="btn" href="${esc(a.url)}?download=1">Download</a>
+          ${canManage(a) ? '<button type="button" id="viewer-edit">Edit</button><button type="button" class="danger" id="viewer-delete">Delete</button>' : ''}
+        </div>
+      </div>
+    </div>
+  `;
+
+  const step = delta => {
+    const next = list[(idx + delta + list.length) % list.length];
+    viewerId = next.id;
+    renderViewer();
+  };
+  $('#viewer-close').onclick = () => dialog.close();
+  if ($('#viewer-prev')) $('#viewer-prev').onclick = () => step(-1);
+  if ($('#viewer-next')) $('#viewer-next').onclick = () => step(1);
+  $('#viewer-copy').onclick = () => copyAssetUrl(a.public_url);
+  if ($('#viewer-edit')) $('#viewer-edit').onclick = async () => { await editAsset(a); if (dialog.open) renderViewer(); };
+  if ($('#viewer-delete')) $('#viewer-delete').onclick = async () => {
+    const nextId = list[idx + 1]?.id || list[idx - 1]?.id || null;
+    const deleted = await deleteAsset(a);
+    if (deleted && dialog.open) {
+      viewerId = nextId;
+      renderViewer();
+    }
+  };
+}
+
+function openViewer(id) {
+  viewerId = id;
+  const dialog = $('#viewer');
+  renderViewer();
+  if (!dialog.open) dialog.showModal();
+}
+
+function renderList() {
+  const filtered = filteredAssets();
   const grid = $('#asset-grid');
   if (!grid) return;
   if (!filtered.length) {
@@ -84,7 +161,7 @@ function renderList() {
   }
   grid.innerHTML = filtered.map(a => `
     <article class="asset-card">
-      <div class="asset-thumb"><img src="${esc(a.url)}" alt="${esc(a.title)}" loading="lazy"></div>
+      <div class="asset-thumb" data-view="${esc(a.id)}" role="button" tabindex="0" aria-label="View ${esc(a.title)}"><img src="${esc(a.url)}" alt="${esc(a.title)}" loading="lazy"></div>
       <div class="asset-body">
         <div class="asset-head">
           <strong>${esc(a.title)}</strong>
@@ -102,10 +179,11 @@ function renderList() {
     </article>
   `).join('');
 
-  grid.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
-    try { await navigator.clipboard.writeText(b.dataset.copy); note('Copied public asset URL.'); }
-    catch { prompt('Copy asset URL:', b.dataset.copy); }
+  grid.querySelectorAll('[data-view]').forEach(el => {
+    el.onclick = () => openViewer(el.dataset.view);
+    el.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openViewer(el.dataset.view); } };
   });
+  grid.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => copyAssetUrl(b.dataset.copy));
   grid.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => editAsset(assets.find(x => x.id === b.dataset.edit)));
   grid.querySelectorAll('[data-delete]').forEach(b => b.onclick = () => deleteAsset(assets.find(x => x.id === b.dataset.delete)));
 }
@@ -244,15 +322,17 @@ async function editAsset(a) {
 }
 
 async function deleteAsset(a) {
-  if (!a) return;
+  if (!a) return false;
   const ok = await openModal('Delete asset?', `Delete "${a.title}"? Events currently referencing its URL will lose their image.`, '');
-  if (!ok) return;
+  if (!ok) return false;
   try {
     await api(`assets/${a.id}/delete`, {});
     note('Asset deleted.');
     await loadAssets();
+    return true;
   } catch (err) {
     note(err.message, true);
+    return false;
   }
 }
 
@@ -370,6 +450,13 @@ $('#logout').onclick = async () => {
   location.reload();
 };
 window.addEventListener('hashchange', route);
+$('#viewer')?.addEventListener('click', ev => { if (ev.target === $('#viewer')) $('#viewer').close(); });
+window.addEventListener('keydown', ev => {
+  const viewer = $('#viewer');
+  if (!viewer?.open || $('#modal')?.open) return;
+  if (ev.key === 'ArrowLeft') { ev.preventDefault(); $('#viewer-prev')?.click(); }
+  else if (ev.key === 'ArrowRight') { ev.preventDefault(); $('#viewer-next')?.click(); }
+});
 
 try {
   const [sess, ident] = await Promise.all([
