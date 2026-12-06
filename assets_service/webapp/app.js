@@ -111,21 +111,116 @@ function renderList() {
 }
 
 async function uploadAsset() {
-  const form = await openModal('Upload asset', 'PNG, JPG, WebP, or GIF (max 8 MB).', `
+  const dialog = $('#modal');
+  const formEl = dialog.querySelector('form');
+  const confirmBtn = dialog.querySelector('[value="confirm"]');
+  $('#modal-title').textContent = 'Upload assets';
+  $('#modal-text').textContent = 'PNG, JPG, WebP, or GIF (max 8 MB each).';
+  $('#modal-body').innerHTML = `
     <div class="form-grid">
-      <label class="wide">Image file<input type="file" name="file" accept="image/png,image/jpeg,image/webp,image/gif" required></label>
-      <label>Title<input type="text" name="title" maxlength="100" placeholder="e.g. Friday Night Banner"></label>
+      <div class="wide">
+        <input type="file" id="upload-files" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden>
+        <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Select or drop image files">
+          <strong>Drag &amp; drop images here, or click to browse</strong>
+          <small>Select one or multiple files</small>
+        </div>
+        <div class="file-queue" id="file-queue"></div>
+        <div class="modal-error" id="upload-error" hidden></div>
+      </div>
+      <label>Title<input type="text" name="title" maxlength="100" placeholder="Optional (defaults to filename)"></label>
       <label>Category<select name="category"><option value="banner">Banner</option><option value="logo">Logo</option><option value="game_art">Game Art</option><option value="other">Other</option></select></label>
       <label class="wide">Tags (comma separated)<input type="text" name="tags" placeholder="splitgate, tournament, promo"></label>
     </div>
-  `);
-  if (!form) return;
-  try {
-    await api('assets', form);
-    note('Asset uploaded.');
-    await loadAssets();
-  } catch (err) {
-    note(err.message, true);
+  `;
+
+  let queued = [];
+  const fileInput = $('#upload-files');
+  const dropzone = $('#dropzone');
+  const queueEl = $('#file-queue');
+  const errEl = $('#upload-error');
+  const titleInput = formEl.elements.title;
+
+  const renderQueue = () => {
+    errEl.hidden = true;
+    titleInput.disabled = queued.length > 1;
+    if (queued.length > 1) titleInput.placeholder = 'Filename used for multiple files';
+    else titleInput.placeholder = 'Optional (defaults to filename)';
+    queueEl.innerHTML = queued.map((f, i) => `
+      <div class="file-item">
+        <span>${esc(f.name)} <small class="muted">(${fmtSize(f.size)})</small></span>
+        <button type="button" data-rm="${i}" aria-label="Remove ${esc(f.name)}">×</button>
+      </div>
+    `).join('');
+    queueEl.querySelectorAll('[data-rm]').forEach(btn => {
+      btn.onclick = () => { queued.splice(Number(btn.dataset.rm), 1); renderQueue(); };
+    });
+  };
+
+  const addFiles = list => {
+    for (const f of list || []) {
+      if (!queued.some(q => q.name === f.name && q.size === f.size && q.lastModified === f.lastModified)) {
+        queued.push(f);
+      }
+    }
+    renderQueue();
+  };
+
+  dropzone.onclick = () => fileInput.click();
+  dropzone.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); fileInput.click(); } };
+  fileInput.onchange = () => { addFiles(fileInput.files); fileInput.value = ''; };
+  dropzone.ondragover = ev => { ev.preventDefault(); dropzone.classList.add('dragover'); };
+  dropzone.ondragleave = () => dropzone.classList.remove('dragover');
+  dropzone.ondrop = ev => {
+    ev.preventDefault();
+    dropzone.classList.remove('dragover');
+    addFiles(ev.dataTransfer?.files);
+  };
+
+  const onConfirm = ev => {
+    if (queued.length) return;
+    ev.preventDefault();
+    errEl.textContent = 'Select or drop at least one image file.';
+    errEl.hidden = false;
+  };
+  confirmBtn.addEventListener('click', onConfirm);
+
+  dialog.showModal();
+  const payload = await new Promise(resolve => {
+    dialog.addEventListener('close', () => {
+      confirmBtn.removeEventListener('click', onConfirm);
+      const ok = dialog.returnValue === 'confirm' && queued.length > 0;
+      const meta = ok ? {
+        title: titleInput.value.trim(),
+        category: formEl.elements.category.value,
+        tags: formEl.elements.tags.value,
+        files: [...queued],
+      } : null;
+      $('#modal-body').innerHTML = '';
+      resolve(meta);
+    }, { once: true });
+  });
+  if (!payload) return;
+
+  let uploaded = 0;
+  const errors = [];
+  for (const file of payload.files) {
+    const fd = new FormData();
+    fd.append('file', file);
+    if (payload.files.length === 1 && payload.title) fd.append('title', payload.title);
+    fd.append('category', payload.category);
+    fd.append('tags', payload.tags);
+    try {
+      await api('assets', fd);
+      uploaded += 1;
+    } catch (err) {
+      errors.push(`${file.name}: ${err.message}`);
+    }
+  }
+  if (uploaded) await loadAssets();
+  if (errors.length) {
+    note(`Uploaded ${uploaded} of ${payload.files.length}. Failed: ${errors.join('; ')}`, true);
+  } else {
+    note(uploaded === 1 ? 'Asset uploaded.' : `Uploaded ${uploaded} assets.`);
   }
 }
 

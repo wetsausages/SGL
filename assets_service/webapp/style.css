@@ -136,6 +136,15 @@ input:focus, select:focus { border-color: var(--accent); outline: none; box-shad
 dialog { background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 26px; max-width: 520px; width: 92%; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55); }
 dialog::backdrop { background: rgba(5, 9, 18, 0.72); }
 dialog .actions { justify-content: flex-end; margin-top: 22px; }
+.dropzone { border: 2px dashed var(--line); border-radius: 10px; padding: 22px 16px; text-align: center; cursor: pointer; background: var(--bg); transition: border-color 0.14s ease, background-color 0.14s ease; }
+.dropzone:hover, .dropzone:focus-visible { border-color: var(--accent); outline: none; }
+.dropzone.dragover { border-color: var(--accent); background: var(--accent-soft); }
+.dropzone strong { display: block; color: #fff; margin-bottom: 4px; }
+.file-queue { display: grid; gap: 6px; margin-top: 10px; max-height: 150px; overflow-y: auto; }
+.file-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; background: var(--bg); border: 1px solid var(--line-soft); border-radius: 7px; font-size: 0.85rem; }
+.file-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-item button { padding: 2px 8px; font-size: 0.8rem; }
+.modal-error { color: var(--danger); font-size: 0.85rem; margin-top: 8px; }
 
 @media (max-width: 650px) {
   .shell { display: block; }
