@@ -36,6 +36,14 @@ def resolve_image_url(origin: str, image: str | None) -> str | None:
     return None
 
 
+def event_url(origin: str, event_id: str) -> str | None:
+    if not origin or not event_id:
+        return None
+    base = origin.rstrip('/')
+    root = base if base.endswith('/events') else f"{base}/events"
+    return f"{root}/#event/{event_id}"
+
+
 def is_visible(event, surface: str) -> bool:
     occ = event['current']
     return (
@@ -84,7 +92,8 @@ def build_event_embed(occ, origin: str = '', *, join_url: str = '') -> discord.E
 
 def build_detail_embed(event, surface: str, origin: str = '') -> discord.Embed:
     occ = event['current']
-    embed = build_event_embed(occ, origin)
+    link = (event_url(origin, event['id']) or '') if surface == 'staff' else ''
+    embed = build_event_embed(occ, origin, join_url=link)
     if surface == 'staff':
         flags = []
         if not event['published']:
@@ -108,4 +117,49 @@ def build_detail_embed(event, surface: str, origin: str = '') -> discord.Embed:
         )
         if len(embed.fields) >= 25 or len(embed) > 4800:
             break
+    return embed
+
+
+NOTICE_META = {
+    'starting': ('📣', 'Starting Now!', discord.Color.green()),
+    'reminder': ('⏰', 'Starting Soon', discord.Color.blurple()),
+    'cancelled': ('❌', 'Cancelled', discord.Color.red()),
+    'shortage': ('⚠️', 'Staff Needed', discord.Color.gold()),
+}
+
+
+def build_notice_embed(event, occ, kind: str, marker: str = '', *, url: str = '') -> discord.Embed:
+    cfg = occ['config']
+    icon, label, color = NOTICE_META.get(kind, ('📢', kind.replace('_', ' ').title(), discord.Color.blurple()))
+    lines = []
+    if occ.get('start'):
+        ts = int(occ['start'])
+        lines.append(f"**When:** <t:{ts}:f> (<t:{ts}:R>)")
+    roster = occ.get('roster') or effective(event)
+    staff_lines = []
+    short_lines = []
+    for item in cfg.get('lists', []):
+        if item.get('audience') != 'staff':
+            continue
+        users = roster.get(item['id'], [])
+        if users:
+            staff_lines.append(f"**{item['name']}:** {', '.join(f'<@{u}>' for u in users)}")
+        minimum = item.get('minimum') or 0
+        if minimum and len(users) < minimum:
+            short_lines.append(f"{item['name']} ({len(users)}/{minimum})")
+    if kind == 'shortage' and short_lines:
+        lines.append(f"**Needs:** {', '.join(short_lines)}")
+    lines.extend(staff_lines)
+    if cfg.get('voice_channel'):
+        lines.append(f"**Voice:** <#{cfg['voice_channel']}>")
+    if kind == 'cancelled' and occ.get('reason'):
+        lines.append(f"**Reason:** {occ['reason'][:500]}")
+    embed = discord.Embed(
+        title=f"{icon} {cfg['name']} — {label}",
+        description='\n'.join(lines)[:4000],
+        color=color,
+        url=url or None,
+    )
+    if marker:
+        embed.set_footer(text=marker)
     return embed

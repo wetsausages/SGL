@@ -8,7 +8,7 @@ import aiohttp
 import discord
 from events_service.models import EventError, Forbidden, effective
 from events_service.contracts import Actor
-from bot.modules.events.embeds import build_detail_embed, build_event_embed, is_visible, resolve_image_url, visible_events
+from bot.modules.events.embeds import build_detail_embed, build_event_embed, build_notice_embed, event_url, is_visible, resolve_image_url, visible_events
 from bot.modules.events.views import EventCardView
 
 
@@ -254,11 +254,20 @@ class DiscordEvents:
                 if await self.resource(marker):
                     continue
                 async for message in channel.history(limit=100):
-                    if message.author.id == self.bot.user.id and message.content.endswith('`' + marker + '`'):
+                    if message.author.id == self.bot.user.id and (
+                        message.content.endswith('`' + marker + '`')
+                        or any(e.footer and e.footer.text == marker for e in message.embeds)
+                    ):
                         await self.remember(marker, message.id)
                         break
                 else:
-                    message = await channel.send(f"{mentions} {occ['config']['name']}: {kind}.\n`{marker}`", allowed_mentions=discord.AllowedMentions(everyone=False, users=True, roles=True))
+                    link = (event_url(self.config.origin, event['id']) or '') if surface == 'staff' else ''
+                    notice = build_notice_embed(event, occ, kind, marker, url=link)
+                    message = await channel.send(
+                        content=mentions or None,
+                        embed=notice,
+                        allowed_mentions=discord.AllowedMentions(everyone=False, users=True, roles=True),
+                    )
                     await self.remember(marker, message.id)
         elif kind == 'cleanup':
             pending = await self.repo.pending_notices(event['id'], occ['id'])
