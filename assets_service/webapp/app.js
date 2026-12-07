@@ -352,7 +352,7 @@ function renderLibraryShell() {
         <small>Shared logos, event banners, and community art.</small>
       </div>
       <div class="actions">
-        <button class="primary" id="upload-btn">Upload asset</button>
+        <button class="primary" id="upload-btn">Upload</button>
       </div>
     </header>
     <section class="panel">
